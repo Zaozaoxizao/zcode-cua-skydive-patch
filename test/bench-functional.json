@@ -1,0 +1,113 @@
+{
+  "edgePid": 28504,
+  "indices": {
+    "alpha": 172,
+    "slow": 169,
+    "noop": 168
+  },
+  "waitFast": [
+    {
+      "ms": 486,
+      "tail": "pixels: changed after 337 ms (1 capture)",
+      "bytes": 44053
+    },
+    {
+      "ms": 535,
+      "tail": "pixels: changed after 398 ms (1 capture)",
+      "bytes": 44093
+    },
+    {
+      "ms": 535,
+      "tail": "pixels: changed after 418 ms (1 capture)",
+      "bytes": 44028
+    },
+    {
+      "ms": 467,
+      "tail": "pixels: changed after 93 ms (1 capture)",
+      "bytes": 44116
+    },
+    {
+      "ms": 476,
+      "tail": "pixels: changed after 348 ms (1 capture)",
+      "bytes": 44102
+    },
+    {
+      "ms": 547,
+      "tail": "pixels: changed after 410 ms (1 capture)",
+      "bytes": 44070
+    },
+    {
+      "ms": 512,
+      "tail": "pixels: changed after 383 ms (1 capture)",
+      "bytes": 44071
+    },
+    {
+      "ms": 458,
+      "tail": "pixels: changed after 328 ms (1 capture)",
+      "bytes": 44066
+    }
+  ],
+  "waitSlow": [
+    {
+      "ms": 560,
+      "tail": "pixels: changed after 428 ms (1 capture)",
+      "sawDone": true
+    },
+    {
+      "ms": 904,
+      "tail": "pixels: changed after 770 ms (2 captures)",
+      "sawDone": true
+    },
+    {
+      "ms": 883,
+      "tail": "pixels: changed after 752 ms (2 captures)",
+      "sawDone": true
+    },
+    {
+      "ms": 918,
+      "tail": "pixels: changed after 785 ms (2 captures)",
+      "sawDone": true
+    }
+  ],
+  "waitNoop": [
+    {
+      "ms": 505,
+      "tail": "pixels: changed after 376 ms (1 capture)"
+    },
+    {
+      "ms": 500,
+      "tail": "pixels: unchanged after 355 ms (1 capture)"
+    },
+    {
+      "ms": 527,
+      "tail": "pixels: unchanged after 398 ms (1 capture)"
+    }
+  ],
+  "waitZero": {
+    "ms": 566,
+    "tail": "pixels: unchanged after 433 ms (1 capture)"
+  },
+  "waitNegative": {
+    "ms": 511,
+    "tail": "pixels: unchanged after 372 ms (1 capture)"
+  },
+  "burst": {
+    "before": "alpha 86|alpha 86",
+    "ms": [
+      493,
+      474,
+      440,
+      472,
+      463,
+      451,
+      470,
+      456
+    ],
+    "after": "log alpha 94|log alpha 94"
+  },
+  "staleShot": {
+    "ms": 308,
+    "bytes": 44074
+  },
+  "afterTreeOnlyPixelMs": 558
+}

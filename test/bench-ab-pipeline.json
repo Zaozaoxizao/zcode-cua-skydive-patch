@@ -1,0 +1,357 @@
+{
+  "edgePid": 28504,
+  "pairedPixel": [
+    {
+      "round": 0,
+      "off": {
+        "ms": 612,
+        "bytes": 43985,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 483,
+        "bytes": 44018,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 1,
+      "off": {
+        "ms": 555,
+        "bytes": 44026,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 487,
+        "bytes": 44044,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 2,
+      "off": {
+        "ms": 554,
+        "bytes": 44045,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 477,
+        "bytes": 44066,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 3,
+      "off": {
+        "ms": 558,
+        "bytes": 44036,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 458,
+        "bytes": 43974,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 4,
+      "off": {
+        "ms": 611,
+        "bytes": 44074,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 502,
+        "bytes": 44078,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 5,
+      "off": {
+        "ms": 559,
+        "bytes": 44022,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 555,
+        "bytes": 44028,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 6,
+      "off": {
+        "ms": 578,
+        "bytes": 44054,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 509,
+        "bytes": 44039,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 7,
+      "off": {
+        "ms": 564,
+        "bytes": 44110,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 470,
+        "bytes": 44077,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 8,
+      "off": {
+        "ms": 543,
+        "bytes": 44014,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 501,
+        "bytes": 44114,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 9,
+      "off": {
+        "ms": 562,
+        "bytes": 44057,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 501,
+        "bytes": 44080,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 10,
+      "off": {
+        "ms": 565,
+        "bytes": 44002,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 452,
+        "bytes": 44085,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    },
+    {
+      "round": 11,
+      "off": {
+        "ms": 552,
+        "bytes": 44028,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      },
+      "on": {
+        "ms": 477,
+        "bytes": 44053,
+        "tail": "Fresh screenshot captured without refreshing the accessibility tree; element indices from the previous full tree remain the last known observation. Call getAXState() when you need a fresh accessibility tree."
+      }
+    }
+  ],
+  "pairedShot": [
+    {
+      "round": 0,
+      "off": {
+        "clickMs": 127,
+        "totalMs": 444,
+        "bytes": 44026
+      },
+      "on": {
+        "clickMs": 132,
+        "totalMs": 466,
+        "bytes": 44064
+      }
+    },
+    {
+      "round": 1,
+      "off": {
+        "clickMs": 125,
+        "totalMs": 436,
+        "bytes": 44039
+      },
+      "on": {
+        "clickMs": 115,
+        "totalMs": 446,
+        "bytes": 44015
+      }
+    },
+    {
+      "round": 2,
+      "off": {
+        "clickMs": 127,
+        "totalMs": 453,
+        "bytes": 44040
+      },
+      "on": {
+        "clickMs": 133,
+        "totalMs": 460,
+        "bytes": 44064
+      }
+    },
+    {
+      "round": 3,
+      "off": {
+        "clickMs": 126,
+        "totalMs": 525,
+        "bytes": 44023
+      },
+      "on": {
+        "clickMs": 127,
+        "totalMs": 499,
+        "bytes": 44060
+      }
+    },
+    {
+      "round": 4,
+      "off": {
+        "clickMs": 128,
+        "totalMs": 511,
+        "bytes": 44067
+      },
+      "on": {
+        "clickMs": 131,
+        "totalMs": 562,
+        "bytes": 44093
+      }
+    },
+    {
+      "round": 5,
+      "off": {
+        "clickMs": 135,
+        "totalMs": 563,
+        "bytes": 44084
+      },
+      "on": {
+        "clickMs": 131,
+        "totalMs": 487,
+        "bytes": 44108
+      }
+    },
+    {
+      "round": 6,
+      "off": {
+        "clickMs": 128,
+        "totalMs": 489,
+        "bytes": 44065
+      },
+      "on": {
+        "clickMs": 133,
+        "totalMs": 509,
+        "bytes": 44059
+      }
+    },
+    {
+      "round": 7,
+      "off": {
+        "clickMs": 127,
+        "totalMs": 543,
+        "bytes": 44010
+      },
+      "on": {
+        "clickMs": 135,
+        "totalMs": 493,
+        "bytes": 44120
+      }
+    }
+  ],
+  "pixelOff": {
+    "n": 12,
+    "min": 543,
+    "median": 560.5,
+    "mean": 567.8,
+    "max": 612,
+    "all": [
+      543,
+      552,
+      554,
+      555,
+      558,
+      559,
+      562,
+      564,
+      565,
+      578,
+      611,
+      612
+    ]
+  },
+  "pixelOn": {
+    "n": 12,
+    "min": 452,
+    "median": 485,
+    "mean": 489.3,
+    "max": 555,
+    "all": [
+      452,
+      458,
+      470,
+      477,
+      477,
+      483,
+      487,
+      501,
+      501,
+      502,
+      509,
+      555
+    ]
+  },
+  "pairedDiff": [
+    129,
+    68,
+    77,
+    100,
+    109,
+    4,
+    69,
+    94,
+    42,
+    61,
+    113,
+    75
+  ],
+  "shotOff": {
+    "n": 8,
+    "min": 436,
+    "median": 500,
+    "mean": 495.5,
+    "max": 563,
+    "all": [
+      436,
+      444,
+      453,
+      489,
+      511,
+      525,
+      543,
+      563
+    ]
+  },
+  "shotOn": {
+    "n": 8,
+    "min": 446,
+    "median": 490,
+    "mean": 490.3,
+    "max": 562,
+    "all": [
+      446,
+      460,
+      466,
+      487,
+      493,
+      499,
+      509,
+      562
+    ]
+  }
+}

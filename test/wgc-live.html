@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<title>WGC Live Bench</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #101418; overflow: hidden; font-family: sans-serif; }
+  #c { display: block; width: 100vw; height: 100vh; }
+  #hit {
+    position: fixed; left: 40px; top: 40px; padding: 18px 28px; font-size: 24px; font-weight: 700;
+    border: 0; border-radius: 12px; background: #fff; color: #111; cursor: pointer; z-index: 2;
+  }
+  #info { position: fixed; left: 40px; top: 120px; color: #fff; font-size: 28px; font-weight: 700; z-index: 2; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="hit" onclick="onHit()">Hit 0</button>
+<div id="info">hits 0</div>
+<script>
+  const c = document.getElementById('c');
+  const ctx = c.getContext('2d');
+  let hits = 0;
+  function onHit() {
+    hits += 1;
+    document.getElementById('info').textContent = 'hits ' + hits;
+  }
+  function resize() { c.width = innerWidth; c.height = innerHeight; }
+  addEventListener('resize', resize);
+  resize();
+  let t = 0;
+  function frame() {
+    t += 1;
+    const w = c.width, h = c.height;
+    const a = (t % 360) / 360;
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, `hsl(${Math.floor(a * 360)}, 75%, 42%)`);
+    g.addColorStop(0.5, `hsl(${Math.floor((a * 360 + 120) % 360)}, 75%, 32%)`);
+    g.addColorStop(1, `hsl(${Math.floor((a * 360 + 240) % 360)}, 75%, 22%)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    const x = (Math.sin(t / 30) * 0.5 + 0.5) * w;
+    const y = (Math.cos(t / 40) * 0.5 + 0.5) * h;
+    ctx.beginPath();
+    ctx.arc(x, y, 60, 0, Math.PI * 2);
+    ctx.fill();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>

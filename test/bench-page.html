@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<title>CUA Bench</title>
+<style>
+  body { font-family: sans-serif; margin: 20px; height: 2200px; }
+  #status { font-weight: bold; padding: 8px; border: 1px solid #999; width: 360px; }
+  #log { margin-top: 12px; color: #333; min-height: 24px; }
+  .row { padding: 2px 0; }
+  button, input, select { font-size: 16px; margin: 4px; }
+</style>
+</head>
+<body>
+  <h1>CUA Bench</h1>
+  <div id="status" role="status" aria-live="polite">status idle</div>
+  <div id="count">alpha 0</div>
+  <div>
+    <button id="alpha" onclick="onAlpha()">Alpha</button>
+    <button id="async" onclick="onAsync()">Async</button>
+    <button id="reset" onclick="onReset()">Reset</button>
+    <button id="slow" onclick="onSlow()">Slow</button>
+    <button id="noop" onclick="onNoop()">Noop</button>
+  </div>
+  <div>
+    <label for="name">Name</label>
+    <input id="name" type="text" value="" placeholder="type a name">
+  </div>
+  <div>
+    <label><input id="check" type="checkbox" onchange="onCheck()"> Check me</label>
+  </div>
+  <div>
+    <label for="mode">Mode</label>
+    <select id="mode" onchange="onMode()">
+      <option value="one">one</option>
+      <option value="two">two</option>
+      <option value="three">three</option>
+    </select>
+  </div>
+  <div id="log" role="log">log ready</div>
+  <div id="list" role="list">
+    <div class="row" role="listitem">Item 01</div><div class="row" role="listitem">Item 02</div>
+    <div class="row" role="listitem">Item 03</div><div class="row" role="listitem">Item 04</div>
+    <div class="row" role="listitem">Item 05</div><div class="row" role="listitem">Item 06</div>
+    <div class="row" role="listitem">Item 07</div><div class="row" role="listitem">Item 08</div>
+    <div class="row" role="listitem">Item 09</div><div class="row" role="listitem">Item 10</div>
+    <div class="row" role="listitem">Item 11</div><div class="row" role="listitem">Item 12</div>
+    <div class="row" role="listitem">Item 13</div><div class="row" role="listitem">Item 14</div>
+    <div class="row" role="listitem">Item 15</div><div class="row" role="listitem">Item 16</div>
+    <div class="row" role="listitem">Item 17</div><div class="row" role="listitem">Item 18</div>
+    <div class="row" role="listitem">Item 19</div><div class="row" role="listitem">Item 20</div>
+    <div class="row" role="listitem">Item 21</div><div class="row" role="listitem">Item 22</div>
+    <div class="row" role="listitem">Item 23</div><div class="row" role="listitem">Item 24</div>
+    <div class="row" role="listitem">Item 25</div><div class="row" role="listitem">Item 26</div>
+    <div class="row" role="listitem">Item 27</div><div class="row" role="listitem">Item 28</div>
+    <div class="row" role="listitem">Item 29</div><div class="row" role="listitem">Item 30</div>
+  </div>
+<script>
+  const statusEl = document.getElementById('status');
+  const countEl = document.getElementById('count');
+  const logEl = document.getElementById('log');
+  let alphaCount = 0;
+  let asyncTimer = null;
+  function log(msg) { logEl.textContent = 'log ' + msg; }
+  function onAlpha() {
+    alphaCount += 1;
+    countEl.textContent = 'alpha ' + alphaCount;
+    statusEl.textContent = 'status alpha-' + alphaCount;
+    log('alpha ' + alphaCount);
+  }
+  function onAsync() {
+    if (asyncTimer) clearTimeout(asyncTimer);
+    statusEl.textContent = 'status async-pending';
+    log('async pending');
+    asyncTimer = setTimeout(() => {
+      statusEl.textContent = 'status async-done';
+      log('async done');
+    }, 400);
+  }
+  function onReset() {
+    alphaCount = 0;
+    countEl.textContent = 'alpha 0';
+    statusEl.textContent = 'status idle';
+    log('reset');
+  }
+  let slowTimer = null;
+  function onSlow() {
+    if (slowTimer) clearTimeout(slowTimer);
+    // No immediate visual change: status flips only after 400 ms (slow-UI wait test).
+    slowTimer = setTimeout(() => {
+      statusEl.textContent = 'status slow-done ' + Date.now();
+      log('slow done');
+    }, 400);
+  }
+  function onNoop() {
+    // Deliberately no DOM change.
+  }
+  function onCheck() {
+    log('check ' + document.getElementById('check').checked);
+  }
+  function onMode() {
+    log('mode ' + document.getElementById('mode').value);
+  }
+</script>
+</body>
+</html>

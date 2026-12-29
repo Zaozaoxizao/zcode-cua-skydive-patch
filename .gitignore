@@ -1,0 +1,9 @@
+backup/
+orig/
+helper-orig/
+node_modules/
+native/*/target/
+*.orig
+*.log
+test/tmp/
+test/wgc-*.png

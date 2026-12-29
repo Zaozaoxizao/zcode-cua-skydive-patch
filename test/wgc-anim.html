@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<title>WGC Anim Bench</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #101418; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+  const c = document.getElementById('c');
+  const ctx = c.getContext('2d');
+  function resize() { c.width = innerWidth; c.height = innerHeight; }
+  addEventListener('resize', resize);
+  resize();
+  let t = 0;
+  function frame() {
+    t += 1;
+    const w = c.width, h = c.height;
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    const a = (t % 360) / 360;
+    g.addColorStop(0, `hsl(${Math.floor(a * 360)}, 80%, 45%)`);
+    g.addColorStop(0.5, `hsl(${Math.floor((a * 360 + 120) % 360)}, 80%, 35%)`);
+    g.addColorStop(1, `hsl(${Math.floor((a * 360 + 240) % 360)}, 80%, 25%)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#fff';
+    const x = (Math.sin(t / 30) * 0.5 + 0.5) * w;
+    const y = (Math.cos(t / 40) * 0.5 + 0.5) * h;
+    ctx.beginPath();
+    ctx.arc(x, y, 80, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = 'bold 72px sans-serif';
+    ctx.fillText(`frame ${t}`, 80, 160);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>

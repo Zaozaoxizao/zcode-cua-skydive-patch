@@ -1,0 +1,208 @@
+{
+  "edgePid": 28504,
+  "indices": {
+    "alpha": 172,
+    "slow": 169,
+    "noop": 168
+  },
+  "shotIdle": [
+    367,
+    447,
+    407,
+    519
+  ],
+  "clickOnly": [
+    192,
+    190,
+    183,
+    132
+  ],
+  "pixel0": [
+    618,
+    504,
+    620,
+    558
+  ],
+  "pixel80": [
+    498,
+    499,
+    547,
+    534
+  ],
+  "clickThenShot": [
+    [
+      133,
+      519
+    ],
+    [
+      129,
+      457
+    ],
+    [
+      132,
+      561
+    ],
+    [
+      130,
+      494
+    ]
+  ],
+  "waitFast": [
+    {
+      "ms": 539,
+      "tail": "pixels: changed after 377 ms (1 capture)",
+      "bytes": 43966
+    },
+    {
+      "ms": 537,
+      "tail": "pixels: changed after 402 ms (1 capture)",
+      "bytes": 43994
+    },
+    {
+      "ms": 514,
+      "tail": "pixels: changed after 385 ms (1 capture)",
+      "bytes": 43852
+    },
+    {
+      "ms": 475,
+      "tail": "pixels: changed after 345 ms (1 capture)",
+      "bytes": 44111
+    },
+    {
+      "ms": 528,
+      "tail": "pixels: changed after 394 ms (1 capture)",
+      "bytes": 44043
+    },
+    {
+      "ms": 470,
+      "tail": "pixels: changed after 340 ms (1 capture)",
+      "bytes": 44108
+    }
+  ],
+  "waitSlow": [
+    {
+      "ms": 514,
+      "tail": "pixels: changed after 367 ms (1 capture)",
+      "sawDone": true
+    },
+    {
+      "ms": 471,
+      "tail": "pixels: changed after 344 ms (1 capture)",
+      "sawDone": true
+    },
+    {
+      "ms": 483,
+      "tail": "pixels: changed after 355 ms (1 capture)",
+      "sawDone": true
+    }
+  ],
+  "waitNoop": [
+    {
+      "ms": 567,
+      "tail": "pixels: changed after 436 ms (1 capture)"
+    },
+    {
+      "ms": 578,
+      "tail": "pixels: unchanged after 429 ms (1 capture)"
+    },
+    {
+      "ms": 889,
+      "tail": "pixels: unchanged after 760 ms (2 captures)"
+    }
+  ],
+  "burst": {
+    "before": null,
+    "ms": [
+      567,
+      469,
+      473,
+      471,
+      467
+    ],
+    "after": 27
+  },
+  "staleShotMs": 309,
+  "afterTreeOnlyPixelMs": 590,
+  "stats": {
+    "shotIdle": {
+      "n": 4,
+      "min": 367,
+      "median": 447,
+      "mean": 435,
+      "max": 519,
+      "all": [
+        367,
+        447,
+        407,
+        519
+      ]
+    },
+    "clickOnly": {
+      "n": 4,
+      "min": 132,
+      "median": 190,
+      "mean": 174.3,
+      "max": 192,
+      "all": [
+        192,
+        190,
+        183,
+        132
+      ]
+    },
+    "pixel0": {
+      "n": 4,
+      "min": 504,
+      "median": 618,
+      "mean": 575,
+      "max": 620,
+      "all": [
+        618,
+        504,
+        620,
+        558
+      ]
+    },
+    "pixel80": {
+      "n": 4,
+      "min": 498,
+      "median": 534,
+      "mean": 519.5,
+      "max": 547,
+      "all": [
+        498,
+        499,
+        547,
+        534
+      ]
+    },
+    "clickThenShotTotal": {
+      "n": 4,
+      "min": 457,
+      "median": 519,
+      "mean": 507.8,
+      "max": 561,
+      "all": [
+        519,
+        457,
+        561,
+        494
+      ]
+    },
+    "waitFastMs": {
+      "n": 6,
+      "min": 470,
+      "median": 528,
+      "mean": 510.5,
+      "max": 539,
+      "all": [
+        539,
+        537,
+        514,
+        475,
+        528,
+        470
+      ]
+    }
+  }
+}
