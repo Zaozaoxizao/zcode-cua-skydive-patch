@@ -2,6 +2,13 @@
 
 > 基于 OpenAI Skydive「常驻状态 + 动作即观察 + 像素优先」理念、专为 ZCode 原生电脑控制（Computer Use）打造的低延迟优化补丁：**跨代码格记住界面、只报告变化、动作后顺手拍好下一帧、慢界面等到画面变了再返回**。
 
+> [!IMPORTANT]
+> **非官方二次开发声明（先读）**
+> - 本项目是个人对 ZCode 内置 Computer Use 的二次优化/研究补丁，**不是 ZCode 官方项目**，与 ZCode、OpenAI、ChatGPT 没有任何隶属、赞助、授权或背书关系。
+> - `src/computer-use-client.mjs` 与 `helper-src/windows-helper.js` 是 **ZCode 官方插件/helper 文件的修改版本**，原始版权归 ZCode 及其权利人所有，**不属于本项目 MIT 许可的授权范围**；它们仅作为补丁分发和技术研究参考。使用、修改或再分发前请确认你拥有合法的 ZCode 许可并遵守其用户协议；如权利人要求，会立即移除相关内容。
+> - 本项目原创的安装/补丁脚本、Rust 源码、测试和文档采用 MIT 许可；完整版权归属、许可范围和第三方内容说明见 [LICENSE](LICENSE) 与 [NOTICE.md](NOTICE.md)。OpenAI Skydive 仅作为理念参考，本项目不包含其源码（其本身未开源）。
+> - 本项目按「现状」提供，不提供任何担保，不对使用造成的损失承担责任；请勿用于未授权设备或违反法律法规、软件条款的用途。
+
 ## 这个项目是什么？
 
 **ZCode Skydive 是一个专为 ZCode 原生 Computer Use 优化的低延迟补丁项目**：借鉴 OpenAI Skydive 的设计理念，不换模型、不换工具接口、不抢焦点，只把「看 → 想 → 点 → 再看」里重复的等待和整树重传减掉。
@@ -363,6 +370,7 @@ node test/persistence.test.mjs    # 篡改各目标文件并验证守护进程�
   - 需要元素索引时用普通 `observeAfter: true` / `getAXState()`，现在同样返回紧凑 delta；
   - 网页内任务仍应优先 Browser Use（DOM 协议），桌面/原生控件才走 Computer Use。
 
-## 开源协议
+## 开源协议与声明
 
-MIT License，见 [LICENSE](LICENSE)。
+- 本项目原创的安装器、补丁脚本、Rust 源码、测试与文档采用 [MIT License](LICENSE)。
+- ZCode 官方文件的修改副本（`src/computer-use-client.mjs`、`helper-src/windows-helper.js`）版权归原权利人所有，**不在本项目 MIT 授权范围内**；本项目为非官方二次开发，完整说明见 [NOTICE.md](NOTICE.md)。
