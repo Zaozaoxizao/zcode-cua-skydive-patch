@@ -281,7 +281,16 @@ ZCode 不在默认位置时：`node install.mjs --zcode-root "E:/Apps/ZCode"`。
 | 跨 cell（baseline JPEG + elementBounds） | — | 通过（3 captures，最终绿点） |
 | 极慢 2.5s 目标 + `stableMs=200` | — | 1.3s 返回红中间帧（**stableMs 只过滤短闪，不保证任意晚的终态**） |
 
-> 结论：v2 不是静态提速项。ROI 用约 10% 的工具耗时换取动态背景下的正确性；`stableMs` 用更长等待换取最终帧。**默认仍保持旧行为**，只在页面有无关动画/视频或短闪烁时显式启用。真实数据在 `test/waitchange-v2-real-1b.json`、`test/waitchange-v2-real-2b.json`。
+**中间档（实测）：`roi:true, stableMs:60`**
+
+| 场景 | 结果 |
+| --- | --- |
+| 目标 800ms 后变化 + 动态背景（3 轮） | 3 captures，最终绿点，中位 **1795ms**（stable 200ms 为 2005.5ms；旧路径 691.5ms 但为中间灰点） |
+| 红→绿闪烁 650ms（3 轮） | 3 captures，最终绿点，中位 **1708ms**（stable 250ms 为 2175.5ms；旧路径 662ms 但为红色中间帧） |
+
+> 中间档比 `stableMs=200/250` 少等约 **0.2–0.5s**，仍能拿到短闪的最终帧；代价是比旧路径慢约 1s，而且对任意晚的终态仍不保证。若只需过滤背景动画、目标只更新一次，直接 `roi:true` 不加 `stableMs` 更快。
+
+> 结论：v2 不是静态提速项。ROI 用约 10% 的工具耗时换取动态背景下的正确性；`stableMs` 用更长等待换取最终帧。**默认仍保持旧行为**，只在页面有无关动画/视频或短闪烁时显式启用。真实数据在 `test/waitchange-v2-real-1b.json`、`test/waitchange-v2-real-2b.json`、`test/waitchange-v2-balanced.json`。
 >
 > 注意：`roi: true` 的自动 ROI 取整个目标元素 bounds，按钮获得焦点/按压也可能被算作区域变化；如果只想盯某个状态点（例如按钮里的圆点），请用显式 `[x,y,w,h]` ROI。动态背景无目标变化的测试使用了显式 ROI，避免把焦点变化误当成目标内容。
 
@@ -384,7 +393,7 @@ node test/persistence.test.mjs    # 篡改各目标文件并验证守护进程�
 - 备份：client `computer-use-client.mjs.orig`、helper `helper-orig/windows-helper.js.orig` 与 `.installed-orig`、manifest `runtime-manifest.json.orig`、host `server.js.orig`（同目录 `.orig`）；项目整包备份在 `backup/`。
 - 使用建议：
   - 视觉/坐标任务优先 `observeAfter: { screenshot: true, pixelOnly: true }`，或动作后直接 `getScreenshot()`；
-  - 页面有视频/无关动画时，用 `waitForChange: { roi: true, timeoutMs: 1000 }` 只等目标区域；有短暂闪烁时再加 `stableMs: 100–250`；
+  - 页面有视频/无关动画时，用 `waitForChange: { roi: true, timeoutMs: 1000 }` 只等目标区域；有短暂闪烁时再加 `stableMs: 60–100`（折中档）；需要更强最终态保证再用 200–250ms；
   - `stableMs` 只保证“短时间稳定”，不保证任意晚的最终态；极慢界面请按预期延迟设置更大的窗口，或改用元素/AX 验证；
   - 需要元素索引时用普通 `observeAfter: true` / `getAXState()`，现在同样返回紧凑 delta；
   - 网页内任务仍应优先 Browser Use（DOM 协议），桌面/原生控件才走 Computer Use。
