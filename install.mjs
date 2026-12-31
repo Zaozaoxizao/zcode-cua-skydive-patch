@@ -173,7 +173,9 @@ ${MARKER_BEGIN}
   when element count/order/roles are unchanged (label/value/focus changes only).
 - Every action's options bag accepts \`observeAfter?: boolean | { settleMs?: number;
   screenshot?: boolean; pixelOnly?: boolean; emit?: boolean; disableDiffing?: boolean;
-  waitForChange?: boolean | { timeoutMs?: number; pollMs?: number } }\`.
+  waitForChange?: boolean | { timeoutMs?: number; pollMs?: number; roi?: true | "target" |
+  [number, number, number, number] | { x: number; y: number; width: number; height: number };
+  stableMs?: number; pixelThreshold?: number; minChangedRatio?: number; roiRadius?: number } }\`.
   With it the action returns and emits the settled post-action tree text (or
   \`{ state, screenshot }\`) in the same call. \`pixelOnly: true\` skips the post-action
   accessibility-tree refresh and only captures fresh pixels (fastest for any app when the
@@ -184,6 +186,16 @@ ${MARKER_BEGIN}
   as it changes or after timeout (default 800ms, clamped 0..5000ms; pollMs default 60ms,
   clamped 0..1000ms). The pixel_only state text ends with
   \`pixels: changed|unchanged after N ms (K captures)\` or \`pixels: captured (... no previous frame baseline)\`.
+- Optional \`waitForChange.roi\`: \`true\`/\`"target"\` restricts the comparison to the clicked
+  element/cursor region (element bounds or a 64x64 box around a coordinate); an explicit
+  \`[x,y,w,h]\` or \`{x,y,width,height}\` is interpreted in delivered screenshot pixels. This
+  filters unrelated animation/video/background changes. \`stableMs\` additionally waits for the
+  ROI to stop changing before returning (filters brief flash/intermediate frames). Note:
+  \`stableMs\` is not a guarantee that an arbitrarily late final state will be awaited; choose
+  ROI/stable only when the target's expected transition is bounded. Screenshot JPEG and PNG are
+  both supported for ROI analysis.
+- The final \`pixel_only\` text also includes the action receipt fields
+  (\`dispatch_status/action_sent/state_sync_status\`) when the tool returned them.
 - Helper overlaps capture with observation: when the last observation was pixel-only, a mutating
   action starts one speculative window capture (prefetch) for the same pid/window immediately;
   the next screenshot-only capture consumes it only if identity/bounds/action-sequence still

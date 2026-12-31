@@ -5,6 +5,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
+import zlib from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -13,8 +14,72 @@ const clientPath = process.env.CUA_CLIENT_PATH
   : path.join(
       os.homedir(),
       ".zcode/cli/plugins/cache/zcode-plugins-official/computer-use/0.6.6/scripts/computer-use-client.mjs",
-);
+    );
 const cachePath = path.join(os.tmpdir(), `zcode-cua-client-${process.pid}.json`);
+
+// Minimal PNG fixture writer (RGBA, 8-bit, filter 0) for ROI pixel-diff tests.
+const crcTable = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const t = Buffer.from(type, "ascii");
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+  return Buffer.concat([len, t, data, crc]);
+}
+function makePng(width, height, rects = []) {
+  const rgba = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = 8;
+    rgba[i + 1] = 8;
+    rgba[i + 2] = 8;
+    rgba[i + 3] = 255;
+  }
+  for (const rect of rects) {
+    const color = rect.color ?? [255, 255, 255, 255];
+    for (let y = Math.max(0, rect.y); y < Math.min(height, rect.y + rect.h); y += 1) {
+      for (let x = Math.max(0, rect.x); x < Math.min(width, rect.x + rect.w); x += 1) {
+        const i = (y * width + x) * 4;
+        rgba[i] = color[0];
+        rgba[i + 1] = color[1];
+        rgba[i + 2] = color[2];
+        rgba[i + 3] = color[3];
+      }
+    }
+  }
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    raw[y * (width * 4 + 1)] = 0;
+    rgba.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", zlib.deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 let importSeq = 0;
 const results = [];
@@ -43,18 +108,19 @@ function makeMock() {
       if (method === "get_app_state") {
         const next = queue.length > 0 ? queue.shift() : null;
         const frame = next ?? "frame-default";
+        const frameData = Buffer.isBuffer(frame) || frame instanceof Uint8Array ? Buffer.from(frame) : Buffer.from(String(frame));
         const id = `s-${stateCounter++}`;
         return {
           content: [
             { type: "text", text: `tree ${id}` },
-            { type: "image", data: Buffer.from(String(frame)).toString("base64") },
+            { type: "image", data: frameData.toString("base64") },
           ],
           structuredContent: {
             state_id: id,
             snapshot_mode: "full",
             app: { pid: process.pid, bundle_id: "C:\\Demo\\demo.exe", name: "Demo" },
-            window: { window_id: 100, title: "Demo" },
-            elements: [{ index: 0, role: "button", title: "Alpha", actions: ["press"] }],
+            window: { window_id: 100, title: "Demo", bounds: [0, 0, 100, 80] },
+            elements: [{ index: 0, role: "button", title: "Alpha", bounds: [10, 10, 20, 20], actions: ["press"] }],
             text: `tree ${id}`,
           },
         };
@@ -287,6 +353,224 @@ const imageEmits = () =>
       out.state.includes("(2 captures)") &&
       Buffer.from(out?.screenshot ?? []).toString() === "frame-C",
     `calls=${stateCalls().length} tail=${out?.state?.split("\n").slice(-1)[0]}`,
+  );
+}
+
+// 9. ROI diff ignores full-window changes outside the ROI, then detects change inside ROI.
+{
+  resetScenario();
+  let cua = await freshCell();
+  let app = await bindApp(cua);
+  const base = makePng(100, 80, []);
+  const outside = makePng(100, 80, [{ x: 0, y: 0, w: 15, h: 15, color: [255, 255, 255, 255] }]);
+  const inside = makePng(100, 80, [{ x: 30, y: 30, w: 20, h: 20, color: [255, 255, 255, 255] }]);
+  mock.pushFrames(base);
+  await app.getScreenshot({ emit: false });
+  const cache = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+  const entry = Object.values(cache.bindings)[0];
+  check("PNG baseline bytes persisted for ROI", typeof entry?.lastScreenshotPng === "string" && entry.lastScreenshotPng.length > 0, JSON.stringify(Object.keys(entry ?? {})));
+  cua = await freshCell();
+  app = await bindApp(cua);
+  mock.pushFrames(outside, outside, inside);
+  const out = await app.click(0, { observeAfter: { waitForChange: { roi: [25, 25, 30, 30], timeoutMs: 500, pollMs: 5 } }, emit: false });
+  check(
+    "ROI ignores outside changes, detects inside change (3 captures)",
+    stateCalls().length === 3 &&
+      out?.state?.includes("pixels: changed after") &&
+      out.state.includes("roi 30x30") &&
+      out.state.includes("changed 400/900px") &&
+      Buffer.from(out?.screenshot ?? []).equals(inside),
+    `calls=${stateCalls().length} tail=${out?.state?.split("\n").slice(-2).join(" | ")}`,
+  );
+}
+
+// 10. Coordinate click + roi:true maps a 64x64 target ROI and adds receipt state.
+{
+  resetScenario();
+  let cua = await freshCell();
+  let app = await bindApp(cua);
+  const base = makePng(100, 80, []);
+  const outside = makePng(100, 80, [{ x: 0, y: 0, w: 10, h: 10, color: [255, 255, 255, 255] }]);
+  const inside = makePng(100, 80, [{ x: 45, y: 35, w: 10, h: 10, color: [255, 255, 255, 255] }]);
+  mock.pushFrames(base);
+  await app.getScreenshot({ emit: false });
+  cua = await freshCell();
+  app = await bindApp(cua);
+  mock.pushFrames(outside, outside, inside);
+  const out = await app.click([50, 40], { observeAfter: { waitForChange: { roi: true, timeoutMs: 500, pollMs: 5 } }, emit: false });
+  check(
+    "coordinate target ROI maps 64x64 and reports receipt",
+    stateCalls().length === 3 &&
+      out?.state?.includes("pixels: changed after") &&
+      out.state.includes("roi 64x64") &&
+      out.state.includes("receipt:") &&
+      out.state.includes("dispatch_status=accepted") &&
+      out.state.includes("action_sent=true"),
+    `calls=${stateCalls().length} tail=${out?.state?.split("\n").slice(-3).join(" | ")}`,
+  );
+}
+
+// 11. Element click + roi:true maps element bounds relative to window bounds.
+{
+  resetScenario();
+  let cua = await freshCell();
+  let app = await bindApp(cua);
+  const base = makePng(100, 80, []);
+  const outside = makePng(100, 80, [{ x: 60, y: 60, w: 10, h: 10, color: [255, 255, 255, 255] }]);
+  const inside = makePng(100, 80, [{ x: 12, y: 12, w: 8, h: 8, color: [255, 255, 255, 255] }]);
+  mock.pushFrames(base);
+  await app.getScreenshot({ emit: false });
+  cua = await freshCell();
+  app = await bindApp(cua);
+  mock.pushFrames(outside, outside, inside);
+  const out = await app.click(0, { observeAfter: { waitForChange: { roi: true, timeoutMs: 500, pollMs: 5 } }, emit: false });
+  check(
+    "element target ROI maps bounds into screenshot pixels",
+    stateCalls().length === 3 &&
+      out?.state?.includes("pixels: changed after") &&
+      out.state.includes("roi 20x20") &&
+      Buffer.from(out?.screenshot ?? []).equals(inside),
+    `calls=${stateCalls().length} tail=${out?.state?.split("\n").slice(-2).join(" | ")}`,
+  );
+}
+
+// 12. stableMs waits through an intermediate flash frame and returns the stable final frame.
+{
+  resetScenario();
+  let cua = await freshCell();
+  let app = await bindApp(cua);
+  const base = makePng(100, 80, []);
+  const flash = makePng(100, 80, [{ x: 30, y: 30, w: 20, h: 20, color: [255, 0, 0, 255] }]);
+  const finalFrame = makePng(100, 80, [{ x: 30, y: 30, w: 20, h: 20, color: [0, 255, 0, 255] }]);
+  mock.pushFrames(base);
+  await app.getScreenshot({ emit: false });
+  cua = await freshCell();
+  app = await bindApp(cua);
+  mock.pushFrames(flash, finalFrame, finalFrame);
+  const out = await app.click(0, { observeAfter: { waitForChange: { roi: [25, 25, 30, 30], stableMs: 25, timeoutMs: 500, pollMs: 5 } }, emit: false });
+  check(
+    "stableMs skips flash frame and returns stable final frame (3 captures)",
+    stateCalls().length === 3 &&
+      out?.state?.includes("pixels: changed after") &&
+      out.state.includes("stable 25ms") &&
+      out.state.includes("(3 captures") &&
+      Buffer.from(out?.screenshot ?? []).equals(finalFrame),
+    `calls=${stateCalls().length} tail=${out?.state?.split("\n").slice(-2).join(" | ")}`,
+  );
+}
+
+// 13. stableMs timeout while frames keep changing: reports not stable at timeout.
+{
+  resetScenario();
+  let cua = await freshCell();
+  let app = await bindApp(cua);
+  const base = makePng(100, 80, []);
+  const a = makePng(100, 80, [{ x: 30, y: 30, w: 20, h: 20, color: [255, 0, 0, 255] }]);
+  const b = makePng(100, 80, [{ x: 30, y: 30, w: 20, h: 20, color: [0, 255, 0, 255] }]);
+  mock.pushFrames(base);
+  await app.getScreenshot({ emit: false });
+  cua = await freshCell();
+  app = await bindApp(cua);
+  mock.pushFrames(a, b, b);
+  const out = await app.click(0, { observeAfter: { waitForChange: { roi: [25, 25, 30, 30], stableMs: 80, timeoutMs: 30, pollMs: 5 } }, emit: false });
+  check(
+    "stableMs timeout reports not stable at timeout",
+    stateCalls().length >= 2 &&
+      out?.state?.includes("not stable at timeout") &&
+      out.state.includes("pixels: changed after"),
+    `calls=${stateCalls().length} tail=${out?.state?.split("\n").slice(-2).join(" | ")}`,
+  );
+}
+
+// 14. Dynamic background outside ROI: ROI wait times out unchanged, never false-changes.
+{
+  resetScenario();
+  let cua = await freshCell();
+  let app = await bindApp(cua);
+  const base = makePng(100, 80, []);
+  mock.pushFrames(base);
+  await app.getScreenshot({ emit: false });
+  cua = await freshCell();
+  app = await bindApp(cua);
+  const dynamicFrames = Array.from({ length: 10 }, (_, i) =>
+    makePng(100, 80, [{ x: 0, y: 0, w: 15, h: 15, color: [10 + i * 20, 20, 30, 255] }]),
+  );
+  mock.pushFrames(...dynamicFrames);
+  const out = await app.click(0, { observeAfter: { waitForChange: { roi: [25, 25, 30, 30], timeoutMs: 25, pollMs: 10 } }, emit: false });
+  check(
+    "dynamic background outside ROI stays unchanged until timeout",
+    stateCalls().length >= 2 &&
+      out?.state?.includes("pixels: unchanged after") &&
+      out.state.includes("roi 30x30") &&
+      out.state.includes("changed 0/900px"),
+    `calls=${stateCalls().length} tail=${out?.state?.split("\n").slice(-2).join(" | ")}`,
+  );
+}
+
+// 15. ROI without decodable baseline PNG falls back to full-frame digest with explicit note.
+{
+  resetScenario();
+  let cua = await freshCell();
+  let app = await bindApp(cua);
+  mock.pushFrames("frame-A");
+  await app.getScreenshot({ emit: false });
+  cua = await freshCell();
+  app = await bindApp(cua);
+  mock.pushFrames("frame-A", "frame-B");
+  const out = await app.click(0, { observeAfter: { waitForChange: { roi: true, timeoutMs: 300, pollMs: 5 } }, emit: false });
+  check(
+    "missing baseline PNG falls back to full-frame digest with note",
+    stateCalls().length === 2 &&
+      out?.state?.includes("pixels: changed after") &&
+      out.state.includes("roi: baseline frame unavailable") &&
+      Buffer.from(out?.screenshot ?? []).toString() === "frame-B",
+    `calls=${stateCalls().length} tail=${out?.state?.split("\n").slice(-3).join(" | ")}`,
+  );
+}
+
+// 16. Invalid/out-of-bounds explicit ROI falls back to full-frame digest with note.
+{
+  resetScenario();
+  let cua = await freshCell();
+  let app = await bindApp(cua);
+  const base = makePng(100, 80, []);
+  const next = makePng(100, 80, [{ x: 0, y: 0, w: 15, h: 15, color: [255, 255, 255, 255] }]);
+  mock.pushFrames(base);
+  await app.getScreenshot({ emit: false });
+  cua = await freshCell();
+  app = await bindApp(cua);
+  mock.pushFrames(next);
+  const out = await app.click(0, { observeAfter: { waitForChange: { roi: [500, 500, 10, 10], timeoutMs: 300, pollMs: 5 } }, emit: false });
+  check(
+    "out-of-bounds explicit ROI falls back to full-frame digest with note",
+    stateCalls().length === 1 &&
+      out?.state?.includes("pixels: changed after") &&
+      out.state.includes("roi: invalid explicit roi") &&
+      Buffer.from(out?.screenshot ?? []).equals(next),
+    `calls=${stateCalls().length} tail=${out?.state?.split("\n").slice(-3).join(" | ")}`,
+  );
+}
+
+// 17. Legacy waitForChange (no roi/stableMs) still returns exact legacy note and ignores PNG decode path.
+{
+  resetScenario();
+  let cua = await freshCell();
+  let app = await bindApp(cua);
+  const base = makePng(100, 80, []);
+  const next = makePng(100, 80, [{ x: 0, y: 0, w: 15, h: 15, color: [255, 255, 255, 255] }]);
+  mock.pushFrames(base);
+  await app.getScreenshot({ emit: false });
+  cua = await freshCell();
+  app = await bindApp(cua);
+  mock.pushFrames(next);
+  const out = await app.click(0, { observeAfter: { waitForChange: { timeoutMs: 300, pollMs: 5 } }, emit: false });
+  check(
+    "legacy full-frame waitForChange note unchanged when no roi/stableMs",
+    stateCalls().length === 1 &&
+      /\npixels: changed after \d+ ms \(1 capture\)/.test(out?.state ?? "") &&
+      !out.state.includes("roi ") &&
+      !out.state.includes("stable "),
+    out?.state?.split("\n").slice(-2).join(" | "),
   );
 }
 

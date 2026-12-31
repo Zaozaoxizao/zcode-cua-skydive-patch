@@ -23,6 +23,7 @@
 
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { inflateSync } from "node:zlib";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -527,6 +528,655 @@ function screenshotDigest(bytes) {
   }
 }
 
+/** 读取 PNG IHDR 尺寸（不完整解码）；非 PNG 返回 undefined。 */
+function pngSizeOf(bytes) {
+  if (!bytes || bytes.length < 24) return undefined;
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  for (let i = 0; i < sig.length; i += 1) if (bytes[i] !== sig[i]) return undefined;
+  try {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(16);
+    const height = view.getUint32(20);
+    return width > 0 && height > 0 ? { width, height } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 最小 PNG 解码器：只支持 8-bit、非隔行、RGB/RGBA/灰度/灰度+alpha。
+ * 用于 waitForChange 的目标 ROI 像素差分；遇到不支持格式返回 null 并回退整帧 SHA-1。
+ */
+function decodePng(bytes) {
+  if (!bytes || bytes.length < 33) return null;
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  for (let i = 0; i < sig.length; i += 1) if (bytes[i] !== sig[i]) return null;
+  let view;
+  try {
+    view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  } catch {
+    return null;
+  }
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const idat = [];
+  while (offset + 8 <= bytes.length) {
+    const length = view.getUint32(offset);
+    if (offset + 12 + length > bytes.length) break;
+    const type = String.fromCharCode(bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7]);
+    const dataStart = offset + 8;
+    if (type === "IHDR") {
+      if (length < 13) return null;
+      width = view.getUint32(dataStart);
+      height = view.getUint32(dataStart + 4);
+      bitDepth = bytes[dataStart + 8];
+      colorType = bytes[dataStart + 9];
+      interlace = bytes[dataStart + 12];
+    } else if (type === "IDAT") {
+      idat.push(bytes.subarray(dataStart, dataStart + length));
+    } else if (type === "IEND") {
+      break;
+    }
+    offset = dataStart + length + 4;
+  }
+  if (!width || !height || bitDepth !== 8 || interlace !== 0 || idat.length === 0) return null;
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 4 ? 2 : colorType === 0 ? 1 : 0;
+  if (!channels) return null;
+  let raw;
+  try {
+    raw = inflateSync(Buffer.concat(idat.map((part) => Buffer.from(part))));
+  } catch {
+    return null;
+  }
+  const stride = width * channels;
+  if (raw.length < (stride + 1) * height) return null;
+  const out = Buffer.alloc(stride * height);
+  let pos = 0;
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[pos++];
+    const row = y * stride;
+    const prev = row - stride;
+    for (let x = 0; x < stride; x += 1) {
+      const cur = raw[pos++];
+      const left = x >= channels ? out[row + x - channels] : 0;
+      const up = y > 0 ? out[prev + x] : 0;
+      const upLeft = y > 0 && x >= channels ? out[prev + x - channels] : 0;
+      let value;
+      if (filter === 0) value = cur;
+      else if (filter === 1) value = cur + left;
+      else if (filter === 2) value = cur + up;
+      else if (filter === 3) value = cur + ((left + up) >> 1);
+      else if (filter === 4) {
+        const p = left + up - upLeft;
+        const pa = Math.abs(p - left);
+        const pb = Math.abs(p - up);
+        const pc = Math.abs(p - upLeft);
+        value = cur + (pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft);
+      } else {
+        return null;
+      }
+      out[row + x] = value & 0xff;
+    }
+  }
+  return { width, height, channels, data: out };
+}
+
+const JPEG_ZIGZAG = [
+  0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34,
+  27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44,
+  51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+];
+
+function jpegSizeOf(bytes) {
+  if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;
+  let pos = 2;
+  while (pos + 9 <= bytes.length) {
+    if (bytes[pos] !== 0xff) {
+      pos += 1;
+      continue;
+    }
+    while (pos < bytes.length && bytes[pos] === 0xff) pos += 1;
+    if (pos >= bytes.length) break;
+    const marker = bytes[pos++];
+    if (marker === 0xd9 || marker === 0xda) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (pos + 2 > bytes.length) break;
+    const len = (bytes[pos] << 8) | bytes[pos + 1];
+    if (len < 2 || pos + len > bytes.length) break;
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      const height = (bytes[pos + 3] << 8) | bytes[pos + 4];
+      const width = (bytes[pos + 5] << 8) | bytes[pos + 6];
+      return width > 0 && height > 0 ? { width, height } : undefined;
+    }
+    pos += len;
+  }
+  return undefined;
+}
+
+function imageInfoOf(bytes) {
+  const png = pngSizeOf(bytes);
+  if (png) return { format: "png", ...png };
+  const jpeg = jpegSizeOf(bytes);
+  if (jpeg) return { format: "jpeg", ...jpeg };
+  return null;
+}
+
+/**
+ * 轻量 baseline JPEG 解码器：只还原 Y（亮度）平面，供 ROI 像素差分使用。
+ * 支持 8-bit、SOF0/SOF1、4:2:0/4:2:2/4:4:4、可选 restart interval；不支持 progressive，
+ * 遇到不支持格式返回 null，调用方回退整帧 SHA-1。只对 ROI 覆盖的 8×8 块做 IDCT，
+ * 其他块只做 Huffman 解析以越过熵编码流。
+ */
+function decodeJpegLuma(bytes, roiRect) {
+  if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  const data = bytes;
+  let pos = 2;
+  let width = 0;
+  let height = 0;
+  let components = null;
+  let scanComponents = null;
+  let sosStart = 0;
+  let restartInterval = 0;
+  const quantTables = {};
+  const dcTables = {};
+  const acTables = {};
+
+  function buildHuff(counts, vals) {
+    const mincode = new Int32Array(17);
+    const maxcode = new Int32Array(17);
+    const valptr = new Int32Array(17);
+    let code = 0;
+    let k = 0;
+    for (let len = 1; len <= 16; len += 1) {
+      const cnt = counts[len - 1];
+      valptr[len] = k;
+      mincode[len] = code;
+      maxcode[len] = code + cnt - 1;
+      code = (code + cnt) << 1;
+      k += cnt;
+    }
+    return { mincode, maxcode, valptr, vals };
+  }
+
+  while (pos + 1 < data.length) {
+    if (data[pos] !== 0xff) {
+      pos += 1;
+      continue;
+    }
+    while (pos < data.length && data[pos] === 0xff) pos += 1;
+    if (pos >= data.length) break;
+    const marker = data[pos++];
+    if (marker === 0xd9) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (pos + 2 > data.length) return null;
+    const segLen = (data[pos] << 8) | data[pos + 1];
+    if (segLen < 2 || pos + segLen > data.length) return null;
+    const segStart = pos + 2;
+    const segEnd = pos + segLen;
+    if (marker === 0xdb) {
+      let p = segStart;
+      while (p < segEnd) {
+        const pqTq = data[p++];
+        const pq = pqTq >> 4;
+        const tq = pqTq & 15;
+        if (pq !== 0 || p + 64 > segEnd) return null;
+        quantTables[tq] = Uint16Array.from(data.subarray(p, p + 64));
+        p += 64;
+      }
+    } else if (marker === 0xc4) {
+      let p = segStart;
+      while (p < segEnd) {
+        const tcTh = data[p++];
+        const tc = tcTh >> 4;
+        const th = tcTh & 15;
+        if (p + 16 > segEnd) return null;
+        const counts = data.subarray(p, p + 16);
+        let total = 0;
+        for (let i = 0; i < 16; i += 1) total += counts[i];
+        p += 16;
+        if (p + total > segEnd) return null;
+        const vals = Array.from(data.subarray(p, p + total));
+        p += total;
+        const table = buildHuff(counts, vals);
+        if (tc === 0) dcTables[th] = table;
+        else if (tc === 1) acTables[th] = table;
+        else return null;
+      }
+    } else if (marker === 0xc0 || marker === 0xc1) {
+      if (segLen < 8) return null;
+      const precision = data[segStart];
+      height = (data[segStart + 1] << 8) | data[segStart + 2];
+      width = (data[segStart + 3] << 8) | data[segStart + 4];
+      const n = data[segStart + 5];
+      let p = segStart + 6;
+      if (precision !== 8 || !width || !height || n < 1 || p + n * 3 > segEnd) return null;
+      components = [];
+      for (let i = 0; i < n; i += 1) {
+        const id = data[p];
+        const hv = data[p + 1];
+        const tq = data[p + 2];
+        p += 3;
+        components.push({ id, h: hv >> 4 || 1, v: hv & 15 || 1, tq, pred: 0 });
+      }
+    } else if (marker === 0xc2) {
+      return null;
+    } else if (marker === 0xdd) {
+      if (segLen >= 4) restartInterval = (data[segStart] << 8) | data[segStart + 1];
+    } else if (marker === 0xda) {
+      if (!components) return null;
+      const n = data[segStart];
+      let p = segStart + 1;
+      if (n < 1 || p + n * 2 + 3 > segEnd) return null;
+      scanComponents = [];
+      for (let i = 0; i < n; i += 1) {
+        const cid = data[p];
+        const tables = data[p + 1];
+        p += 2;
+        const comp = components.find((c) => c.id === cid);
+        if (!comp) return null;
+        comp.dcTable = tables >> 4;
+        comp.acTable = tables & 15;
+        scanComponents.push(comp);
+      }
+      const ss = data[p];
+      const se = data[p + 1];
+      const ahAl = data[p + 2];
+      if (ss !== 0 || se !== 63 || ahAl !== 0) return null;
+      sosStart = segEnd;
+      pos = segEnd;
+      break;
+    }
+    pos = segEnd;
+  }
+  if (!components || !scanComponents || sosStart <= 0) return null;
+  if (scanComponents.length === 1 && components.length > 1) return null; // 非交织彩色扫描不支持
+  let maxH = 1;
+  let maxV = 1;
+  for (const c of components) {
+    if (c.h > maxH) maxH = c.h;
+    if (c.v > maxV) maxV = c.v;
+  }
+  let lumaComp = components[0];
+  for (const c of components) if (c.h * c.v > lumaComp.h * lumaComp.v) lumaComp = c;
+  for (const c of components) {
+    c.planeW = Math.ceil((width * c.h) / maxH);
+    c.planeH = Math.ceil((height * c.v) / maxV);
+    c.plane = Buffer.alloc(c.planeW * c.planeH);
+  }
+  let bitBuf = 0;
+  let bitCnt = 0;
+  let bitPos = sosStart;
+  let eof = false;
+  function fillBits(n) {
+    while (bitCnt < n) {
+      if (bitPos >= data.length) {
+        eof = true;
+        throw new Error("eof");
+      }
+      let b = data[bitPos++];
+      if (b === 0xff) {
+        const next = data[bitPos];
+        if (next === 0x00) {
+          bitPos += 1;
+          b = 0xff;
+        } else {
+          throw new Error("unexpected marker");
+        }
+      }
+      bitBuf = ((bitBuf << 8) | b) >>> 0;
+      bitCnt += 8;
+    }
+  }
+  function readBits(n) {
+    if (n === 0) return 0;
+    if (bitCnt < n) fillBits(n);
+    bitCnt -= n;
+    return (bitBuf >>> bitCnt) & ((1 << n) - 1);
+  }
+  function receiveExtend(n) {
+    if (n === 0) return 0;
+    const v = readBits(n);
+    return v < 1 << (n - 1) ? v - ((1 << n) - 1) : v;
+  }
+  function decodeHuff(table) {
+    if (!table) throw new Error("missing huffman table");
+    let code = 0;
+    for (let len = 1; len <= 16; len += 1) {
+      code = (code << 1) | readBits(1);
+      if (table.maxcode[len] >= table.mincode[len] && code <= table.maxcode[len]) {
+        return table.vals[table.valptr[len] + code - table.mincode[len]];
+      }
+    }
+    throw new Error("bad huffman code");
+  }
+  function alignRestart() {
+    bitBuf = 0;
+    bitCnt = 0;
+    let p = bitPos;
+    while (p + 1 < data.length && data[p] !== 0xff) p += 1;
+    if (p + 1 < data.length && data[p] === 0xff) {
+      let q = p + 1;
+      while (q < data.length && data[q] === 0xff) q += 1;
+      if (q < data.length && data[q] >= 0xd0 && data[q] <= 0xd7) bitPos = q + 1;
+    }
+    for (const c of components) c.pred = 0;
+  }
+
+  const cosTable = new Float64Array(64);
+  for (let u = 0; u < 8; u += 1) {
+    const cu = u === 0 ? 1 / Math.SQRT2 : 1;
+    for (let x = 0; x < 8; x += 1) {
+      cosTable[u * 8 + x] = cu * Math.cos(((2 * x + 1) * u * Math.PI) / 16);
+    }
+  }
+  const coefs = new Float32Array(64);
+  const outBlock = new Float32Array(64);
+  function blockIntersectsRoi(comp, blockX, blockY) {
+    if (!roiRect) return false;
+    const scaleX = maxH / comp.h;
+    const scaleY = maxV / comp.v;
+    const x0 = blockX * 8 * scaleX;
+    const y0 = blockY * 8 * scaleY;
+    const x1 = x0 + 8 * scaleX;
+    const y1 = y0 + 8 * scaleY;
+    return !(x1 <= roiRect.x || x0 >= roiRect.x + roiRect.width || y1 <= roiRect.y || y0 >= roiRect.y + roiRect.height);
+  }
+  function writeBlock(comp, blockX, blockY) {
+    const startX = blockX * 8;
+    const startY = blockY * 8;
+    const planeW = comp.planeW;
+    const planeH = comp.planeH;
+    if (startX >= planeW || startY >= planeH) return;
+    const maxY = Math.min(8, planeH - startY);
+    const maxX = Math.min(8, planeW - startX);
+    let hasAC = false;
+    for (let i = 1; i < 64; i += 1) {
+      if (coefs[i] !== 0) {
+        hasAC = true;
+        break;
+      }
+    }
+    if (!hasAC) {
+      let val = Math.round(128 + coefs[0] / 8);
+      if (val < 0) val = 0;
+      else if (val > 255) val = 255;
+      for (let y = 0; y < maxY; y += 1) {
+        comp.plane.fill(val, (startY + y) * planeW + startX, (startY + y) * planeW + startX + maxX);
+      }
+      return;
+    }
+    for (let y = 0; y < 8; y += 1) {
+      for (let x = 0; x < 8; x += 1) {
+        let sum = 0;
+        for (let v = 0; v < 8; v += 1) {
+          const rowBase = v * 8;
+          const cv = cosTable[v * 8 + y];
+          for (let u = 0; u < 8; u += 1) {
+            const c = coefs[rowBase + u];
+            if (c !== 0) sum += c * cosTable[u * 8 + x] * cv;
+          }
+        }
+        let val = Math.round(128 + sum * 0.25);
+        if (val < 0) val = 0;
+        else if (val > 255) val = 255;
+        outBlock[y * 8 + x] = val;
+      }
+    }
+    for (let y = 0; y < maxY; y += 1) {
+      for (let x = 0; x < maxX; x += 1) {
+        comp.plane[(startY + y) * planeW + startX + x] = outBlock[y * 8 + x];
+      }
+    }
+  }
+  function decodeBlock(comp, blockX, blockY) {
+    const dc = decodeHuff(dcTables[comp.dcTable]);
+    comp.pred += receiveExtend(dc);
+    const qt = quantTables[comp.tq];
+    if (!qt) throw new Error("missing quant table");
+    const idct = blockIntersectsRoi(comp, blockX, blockY);
+    if (idct) {
+      coefs.fill(0);
+      coefs[0] = comp.pred * qt[0];
+    }
+    let k = 1;
+    while (k < 64) {
+      const rs = decodeHuff(acTables[comp.acTable]);
+      const r = rs >> 4;
+      const s = rs & 15;
+      if (s === 0) {
+        if (r === 15) {
+          k += 16;
+          continue;
+        }
+        break;
+      }
+      k += r;
+      if (k >= 64) break;
+      const v = receiveExtend(s);
+      if (idct) coefs[JPEG_ZIGZAG[k]] = v * qt[k];
+      k += 1;
+    }
+    if (idct) writeBlock(comp, blockX, blockY);
+  }
+
+  try {
+    if (scanComponents.length > 1) {
+      const mcuCols = Math.ceil(width / (8 * maxH));
+      const mcuRows = Math.ceil(height / (8 * maxV));
+      const totalMcus = mcuCols * mcuRows;
+      let mcuCount = 0;
+      for (let my = 0; my < mcuRows; my += 1) {
+        for (let mx = 0; mx < mcuCols; mx += 1) {
+          for (const comp of scanComponents) {
+            for (let by = 0; by < comp.v; by += 1) {
+              for (let bx = 0; bx < comp.h; bx += 1) {
+                decodeBlock(comp, mx * comp.h + bx, my * comp.v + by);
+              }
+            }
+          }
+          mcuCount += 1;
+          if (restartInterval > 0 && mcuCount % restartInterval === 0 && mcuCount < totalMcus) {
+            alignRestart();
+          }
+        }
+      }
+    } else {
+      const comp = scanComponents[0];
+      const blockCols = Math.ceil(width / 8);
+      const blockRows = Math.ceil(height / 8);
+      const total = blockCols * blockRows;
+      let count = 0;
+      for (let by = 0; by < blockRows; by += 1) {
+        for (let bx = 0; bx < blockCols; bx += 1) {
+          decodeBlock(comp, bx, by);
+          count += 1;
+          if (restartInterval > 0 && count % restartInterval === 0 && count < total) alignRestart();
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  const chroma = components.filter((c) => c !== lumaComp);
+  const cb = chroma[0] ?? null;
+  const cr = chroma[1] ?? null;
+  const roi = roiRect ?? { x: 0, y: 0, width, height };
+  const x0 = Math.max(0, Math.floor(roi.x));
+  const y0 = Math.max(0, Math.floor(roi.y));
+  const x1 = Math.min(width, Math.ceil(roi.x + roi.width));
+  const y1 = Math.min(height, Math.ceil(roi.y + roi.height));
+  const pixels = Buffer.alloc(width * height * 3);
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const Y = lumaComp.plane[y * width + x];
+      let cbValue = 128;
+      let crValue = 128;
+      if (cb && cr) {
+        const cx = Math.min(cb.planeW - 1, Math.floor((x * cb.planeW) / width));
+        const cy = Math.min(cb.planeH - 1, Math.floor((y * cb.planeH) / height));
+        cbValue = cb.plane[cy * cb.planeW + cx] - 128;
+        crValue = cr.plane[cy * cr.planeW + cx] - 128;
+      }
+      let r = Math.round(Y + 1.402 * crValue);
+      let g = Math.round(Y - 0.344136 * cbValue - 0.714136 * crValue);
+      let b = Math.round(Y + 1.772 * cbValue);
+      if (r < 0) r = 0; else if (r > 255) r = 255;
+      if (g < 0) g = 0; else if (g > 255) g = 255;
+      if (b < 0) b = 0; else if (b > 255) b = 255;
+      const idx = (y * width + x) * 3;
+      pixels[idx] = r;
+      pixels[idx + 1] = g;
+      pixels[idx + 2] = b;
+    }
+  }
+  return { width, height, channels: 3, data: pixels };
+}
+
+function decodeImageRoi(bytes, roiRect) {
+  if (!bytes) return null;
+  const info = imageInfoOf(bytes);
+  if (!info) return null;
+  if (info.format === "png") return decodePng(bytes);
+  return decodeJpegLuma(bytes, roiRect);
+}
+
+function normalizeRoiRect(roi, width, height) {
+  if (!roi || typeof roi !== "object") return null;
+  let x;
+  let y;
+  let w;
+  let h;
+  if (Array.isArray(roi)) {
+    if (roi.length < 4) return null;
+    [x, y, w, h] = roi.slice(0, 4).map(Number);
+  } else {
+    x = Number(roi.x ?? roi.left);
+    y = Number(roi.y ?? roi.top);
+    w = Number(roi.width ?? roi.w);
+    h = Number(roi.height ?? roi.h);
+  }
+  if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return null;
+  const left = Math.max(0, Math.floor(x));
+  const top = Math.max(0, Math.floor(y));
+  const right = Math.min(width, Math.ceil(x + w));
+  const bottom = Math.min(height, Math.ceil(y + h));
+  if (right <= left || bottom <= top) return null;
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function resolveWaitRoi(waitCfg, roiHint, imageWidth, imageHeight, windowBounds) {
+  const spec = waitCfg?.roi;
+  if (spec === false || spec === undefined) return { active: false };
+  if (Array.isArray(spec) || (spec && typeof spec === "object")) {
+    const rect = normalizeRoiRect(spec, imageWidth, imageHeight);
+    return rect
+      ? { active: true, rect, source: "explicit" }
+      : { active: true, rect: null, source: "explicit", error: "invalid explicit roi" };
+  }
+  if (spec !== true && spec !== "target") return { active: false };
+  if (!roiHint) return { active: true, rect: null, source: "target", error: "no target region available" };
+  if (roiHint.kind === "raster-center") {
+    const radius = Math.max(8, Math.min(256, Number.isFinite(waitCfg?.roiRadius) ? waitCfg.roiRadius : 32));
+    const rect = normalizeRoiRect([roiHint.x - radius, roiHint.y - radius, radius * 2, radius * 2], imageWidth, imageHeight);
+    return rect
+      ? { active: true, rect, source: "target" }
+      : { active: true, rect: null, source: "target", error: "target outside raster" };
+  }
+  if (roiHint.kind === "screen-bounds") {
+    const wb = roiHint.windowBounds ?? windowBounds;
+    const eb = roiHint.bounds;
+    if (!Array.isArray(wb) || wb.length < 4 || !Array.isArray(eb) || eb.length < 4) {
+      return { active: true, rect: null, source: "target", error: "missing bounds" };
+    }
+    const [wx, wy, ww, wh] = wb.slice(0, 4).map(Number);
+    const [ex, ey, ew, eh] = eb.slice(0, 4).map(Number);
+    if (!(ww > 0 && wh > 0) || ![wx, wy, ex, ey, ew, eh].every(Number.isFinite) || ew <= 0 || eh <= 0) {
+      return { active: true, rect: null, source: "target", error: "invalid bounds" };
+    }
+    const sx = imageWidth / ww;
+    const sy = imageHeight / wh;
+    const rect = normalizeRoiRect([(ex - wx) * sx, (ey - wy) * sy, ew * sx, eh * sy], imageWidth, imageHeight);
+    return rect
+      ? { active: true, rect, source: "target" }
+      : { active: true, rect: null, source: "target", error: "target outside window" };
+  }
+  return { active: true, rect: null, source: "target", error: "unsupported roi hint" };
+}
+
+function diffRoiPixels(baseline, current, rect, pixelThreshold, minRatio) {
+  if (
+    !baseline ||
+    !current ||
+    baseline.width !== current.width ||
+    baseline.height !== current.height ||
+    baseline.channels !== current.channels
+  ) {
+    return null;
+  }
+  const bpp = baseline.channels;
+  const stride = baseline.width * bpp;
+  let changedPixels = 0;
+  let sampledPixels = 0;
+  for (let y = rect.y; y < rect.y + rect.height; y += 1) {
+    const row = y * stride;
+    for (let x = rect.x; x < rect.x + rect.width; x += 1) {
+      const i = row + x * bpp;
+      let delta = 0;
+      for (let c = 0; c < bpp; c += 1) {
+        const d = Math.abs(baseline.data[i + c] - current.data[i + c]);
+        if (d > delta) delta = d;
+      }
+      if (delta > pixelThreshold) changedPixels += 1;
+      sampledPixels += 1;
+    }
+  }
+  const ratio = sampledPixels > 0 ? changedPixels / sampledPixels : 0;
+  const minPixels = minRatio > 0 ? Math.max(1, Math.ceil(sampledPixels * minRatio)) : 1;
+  return { changed: changedPixels >= minPixels, changedPixels, sampledPixels, ratio };
+}
+
+function elementBoundsOf(element) {
+  const b = element?.bounds;
+  if (Array.isArray(b) && b.length >= 4 && b.slice(0, 4).every(Number.isFinite)) return b.slice(0, 4);
+  if (b && typeof b === "object") {
+    const arr = [b.x ?? b.left, b.y ?? b.top, b.width ?? b.w, b.height ?? b.h];
+    if (arr.every(Number.isFinite)) return arr;
+  }
+  return null;
+}
+
+function roiHintForActionTarget(binding, target) {
+  if (typeof target === "number") {
+    const element = binding.elements?.find((entry) => entry?.index === target);
+    const bounds =
+      elementBoundsOf(element) ??
+      (Array.isArray(binding.elementBounds?.[target]) ? binding.elementBounds[target] : null);
+    if (!bounds) return null;
+    return {
+      kind: "screen-bounds",
+      bounds,
+      windowBounds: Array.isArray(binding.lastWindowBounds) ? binding.lastWindowBounds.slice(0, 4) : null,
+    };
+  }
+  if (Array.isArray(target) && target.length === 2 && target.every(Number.isFinite)) {
+    return { kind: "raster-center", x: target[0], y: target[1] };
+  }
+  return null;
+}
+
+function formatReceiptNote(receipt) {
+  if (!receipt || typeof receipt !== "object") return "";
+  const parts = [];
+  if (receipt.dispatch_status !== undefined) parts.push(`dispatch_status=${receipt.dispatch_status}`);
+  if (receipt.action_sent !== undefined) parts.push(`action_sent=${receipt.action_sent}`);
+  if (receipt.state_sync_status !== undefined) parts.push(`state_sync_status=${receipt.state_sync_status}`);
+  return parts.length > 0 ? `\nreceipt: ${parts.join(" ")}` : "";
+}
+
 /** AppState 的结构化事实来源。缺任何一项都 fail closed，不让模型拿到 undefined 去猜。 */
 function appStateOf(methodName, result) {
   const structured =
@@ -708,7 +1358,13 @@ function saveBinding(binding) {
     ...(typeof binding.lastScreenshotDigest === "string"
       ? { lastScreenshotDigest: binding.lastScreenshotDigest }
       : {}),
+    ...(typeof binding.lastScreenshotPng === "string"
+      ? { lastScreenshotPng: binding.lastScreenshotPng }
+      : {}),
+    ...(binding.lastScreenshotSize ? { lastScreenshotSize: binding.lastScreenshotSize } : {}),
+    ...(Array.isArray(binding.lastWindowBounds) ? { lastWindowBounds: binding.lastWindowBounds } : {}),
     ...(binding.elementValues ? { elementValues: binding.elementValues } : {}),
+    ...(binding.elementBounds ? { elementBounds: binding.elementBounds } : {}),
     ...(Array.isArray(binding.lastTree) ? { lastTree: binding.lastTree } : {}),
     ...(typeof binding.lastTreeStateId === "string"
       ? { lastTreeStateId: binding.lastTreeStateId }
@@ -731,16 +1387,19 @@ function invalidateCachedBinding(binding) {
   }
 }
 
-/** 只留 selectText 本地定位需要的 index→value，避免把整棵结构化数组写进缓存。 */
+/** 只留 selectText 本地定位需要的 index→value，以及动作 ROI 所需的 index→bounds。 */
 function recordElementValues(binding, elements) {
   if (!Array.isArray(elements)) return;
   const values = {};
+  const bounds = {};
   for (const element of elements) {
-    if (element && Number.isInteger(element.index) && typeof element.value === "string") {
-      values[element.index] = element.value;
-    }
+    if (!element || !Number.isInteger(element.index)) continue;
+    if (typeof element.value === "string") values[element.index] = element.value;
+    const b = elementBoundsOf(element);
+    if (b) bounds[element.index] = b;
   }
   binding.elementValues = values;
+  binding.elementBounds = bounds;
 }
 
 /**
@@ -960,6 +1619,9 @@ function createTarget(ctx, binding) {
     binding.treeSeen = yieldsTree === true;
     binding.actionDirty = false;
     if (yieldsTree === true) binding.lastSeenStateId = state.state_id;
+    if (Array.isArray(state.window?.bounds) && state.window.bounds.length >= 4) {
+      binding.lastWindowBounds = state.window.bounds.slice(0, 4);
+    }
     if (Array.isArray(state.elements)) {
       binding.elements = state.elements;
       recordElementValues(binding, state.elements);
@@ -981,7 +1643,7 @@ function createTarget(ctx, binding) {
       throw error;
     }
     if (isAppNotFound(result)) invalidateCachedBinding(binding);
-    assertOk(methodName, result);
+    const receipt = assertOk(methodName, result);
     binding.actionDirty = true;
     saveBinding(binding);
     // 这里原先动作后无条件 `binding.stateId = undefined`，逼下一次索引解析先重新观察。
@@ -998,6 +1660,7 @@ function createTarget(ctx, binding) {
     //    元素消失时它本来就 fail-closed。
     //
     // 所以保留冻结映射 + Helper 侧校验，不再在客户端提前否决。
+    return receipt;
   };
 
   const readAXState = async (options) => {
@@ -1030,6 +1693,17 @@ function createTarget(ctx, binding) {
     const digest = screenshotDigest(screenshot);
     if (!digest) return;
     binding.lastScreenshotDigest = digest;
+    try {
+      if (screenshot && screenshot.length <= 4 * 1024 * 1024) {
+        const info = imageInfoOf(screenshot);
+        if (info) {
+          binding.lastScreenshotPng = Buffer.from(screenshot).toString("base64");
+          binding.lastScreenshotSize = { width: info.width, height: info.height };
+        }
+      }
+    } catch {
+      // 缓存图像只为 waitForChange 的 ROI 基线；序列化失败不影响主流程。
+    }
     saveBinding(binding);
   };
 
@@ -1072,9 +1746,16 @@ function createTarget(ctx, binding) {
   };
 
   /**
-   * OpenSkydive 式 `screen_changed` 等待：动作后反复做“只要像素”的观察，直到画面
-   * 与上一次看到的截图不同（或超时）。固定 settle 在慢 UI 上会抓早帧，在快 UI 上又
-   * 白等；这里改为事件驱动，快则立刻返回，慢则等到真正变化。
+   * OpenSkydive 式 `screen_changed` 等待（v2）：动作后反复做“只要像素”的观察，
+   * 直到画面与上一次看到的截图不同（或超时）。
+   *
+   * 可选增强：
+   * - `roi: true | "target" | [x,y,w,h] | {x,y,width,height}`：只比较目标 ROI（像素差分），
+   *   避免动态背景/视频/光标闪烁让整窗 SHA-1 误判“立刻变了”
+   * - `stableMs`：变化后继续观察一小段时间，确认画面不再变化才返回，避免抓到闪烁中间帧
+   * - `pixelThreshold`（默认 12）/ `minChangedRatio`（默认 0.002）：ROI 像素差分阈值
+   * - `roiRadius`（默认 32，即 64×64）：坐标点击目标的 ROI 半径
+   * 不传 `roi` / `stableMs` 时保持原来的整窗 SHA-1 行为。
    */
   const observePixelUntilChanged = async (options) => {
     const waitCfg =
@@ -1087,42 +1768,181 @@ function createTarget(ctx, binding) {
       0,
       Math.min(Number.isFinite(waitCfg.pollMs) ? waitCfg.pollMs : 60, 1000),
     );
-    const baseline = binding.lastScreenshotDigest;
+    const stableMs = Math.max(
+      0,
+      Math.min(Number.isFinite(waitCfg.stableMs) ? waitCfg.stableMs : 0, 2000),
+    );
+    const pixelThreshold = Math.max(
+      0,
+      Math.min(Number.isFinite(waitCfg.pixelThreshold) ? waitCfg.pixelThreshold : 12, 255),
+    );
+    const minChangedRatio = Math.max(
+      0,
+      Math.min(Number.isFinite(waitCfg.minChangedRatio) ? waitCfg.minChangedRatio : 0.002, 1),
+    );
+    const baselineDigest = binding.lastScreenshotDigest;
     const loopStartedAt = Date.now();
     let attempts = 0;
-    let changed = baseline ? false : null;
+    let baselineDecoded = null;
+    let roi = null;
+    let roiNote = "";
+    if (waitCfg.roi !== undefined && waitCfg.roi !== false) {
+      let baselineBytes;
+      try {
+        baselineBytes =
+          typeof binding.lastScreenshotPng === "string"
+            ? Buffer.from(binding.lastScreenshotPng, "base64")
+            : undefined;
+      } catch {
+        baselineBytes = undefined;
+      }
+      const baselineInfo = baselineBytes ? imageInfoOf(baselineBytes) : null;
+      if (!baselineInfo) {
+        roiNote =
+          "\nroi: baseline frame unavailable or unsupported format; fell back to full-frame digest";
+      } else {
+        const resolved = resolveWaitRoi(
+          waitCfg,
+          options?.roiHint ?? null,
+          baselineInfo.width,
+          baselineInfo.height,
+          binding.lastWindowBounds,
+        );
+        if (resolved.active && resolved.rect) {
+          roi = { rect: resolved.rect, source: resolved.source };
+          baselineDecoded = decodeImageRoi(baselineBytes, roi.rect);
+          if (!baselineDecoded) {
+            roi = null;
+            roiNote = "\nroi: baseline frame decode failed; fell back to full-frame digest";
+          }
+        } else if (resolved.active) {
+          roiNote = `\nroi: ${resolved.error || "invalid roi"}; fell back to full-frame digest`;
+        }
+      }
+    }
+
+    let changed = baselineDigest ? false : null;
     let last = null;
     let lastBytes;
     let lastDigest;
-    for (;;) {
-      last = await observe({ emit: false, disableDiffing: true }, true, false);
+    let lastDecoded = null;
+    let lastRoiStats = null;
+
+    const captureOnce = async () => {
+      const obs = await observe({ emit: false, disableDiffing: true }, true, false);
       attempts += 1;
-      lastBytes = imageBytesOf(last.result);
-      if (lastBytes) {
-        lastDigest = screenshotDigest(lastBytes);
-        if (baseline && lastDigest && lastDigest !== baseline) changed = true;
+      const bytes = imageBytesOf(obs.result);
+      return { obs, bytes, digest: bytes ? screenshotDigest(bytes) : undefined };
+    };
+
+    const compareAgainst = (prevDecoded, prevDigest, frame) => {
+      if (roi) {
+        const currentDecoded = decodeImageRoi(frame.bytes, roi.rect);
+        if (currentDecoded && prevDecoded) {
+          const stats = diffRoiPixels(
+            prevDecoded,
+            currentDecoded,
+            roi.rect,
+            pixelThreshold,
+            minChangedRatio,
+          );
+          if (stats) {
+            return { changed: stats.changed, stats, decoded: currentDecoded, fallback: false };
+          }
+        }
+        const digestChanged = Boolean(frame.digest && prevDigest && frame.digest !== prevDigest);
+        return { changed: digestChanged, stats: null, decoded: currentDecoded, fallback: true };
       }
-      if (changed !== false || !lastBytes) break;
+      const digestChanged = Boolean(frame.digest && prevDigest && frame.digest !== prevDigest);
+      return { changed: digestChanged, stats: null, decoded: null, fallback: false };
+    };
+
+    let frame = await captureOnce();
+    last = frame.obs;
+    lastBytes = frame.bytes;
+    lastDigest = frame.digest;
+    if (frame.bytes) {
+      if (roi) lastDecoded = decodeImageRoi(frame.bytes, roi.rect);
+      if (changed !== null) {
+        const cmp = compareAgainst(baselineDecoded, baselineDigest, frame);
+        if (cmp.fallback) roiNote = "\nroi: frame decode failed; fell back to full-frame digest";
+        changed = cmp.changed;
+        lastRoiStats = cmp.stats;
+        lastDecoded = cmp.decoded ?? lastDecoded;
+      }
+    }
+
+    // Phase 1: wait until the region/frame changes (or timeout).
+    while (changed === false && frame.bytes) {
       const elapsed = Date.now() - loopStartedAt;
       if (elapsed >= timeoutMs) break;
       await sleep(Math.max(0, Math.min(pollMs, timeoutMs - elapsed)));
+      frame = await captureOnce();
+      last = frame.obs;
+      lastBytes = frame.bytes;
+      lastDigest = frame.digest;
+      if (!frame.bytes) break;
+      const cmp = compareAgainst(baselineDecoded, baselineDigest, frame);
+      if (cmp.fallback) roiNote = "\nroi: frame decode failed; fell back to full-frame digest";
+      changed = cmp.changed;
+      lastRoiStats = cmp.stats;
+      if (roi) lastDecoded = cmp.decoded ?? decodeImageRoi(frame.bytes, roi.rect);
     }
-    if (lastDigest) {
-      binding.lastScreenshotDigest = lastDigest;
-      saveBinding(binding);
+
+    // Phase 2: optional stability window — wait stableMs and require no further
+    // significant change before returning, avoiding intermediate flash/spinner frames.
+    let stable = false;
+    if (changed === true && stableMs > 0) {
+      let refDecoded = roi ? lastDecoded : null;
+      let refDigest = lastDigest;
+      for (;;) {
+        const elapsed = Date.now() - loopStartedAt;
+        if (elapsed >= timeoutMs) break;
+        await sleep(Math.max(0, Math.min(stableMs, timeoutMs - elapsed)));
+        frame = await captureOnce();
+        last = frame.obs;
+        lastBytes = frame.bytes;
+        lastDigest = frame.digest;
+        if (!frame.bytes) break;
+        const cmp = compareAgainst(refDecoded, refDigest, frame);
+        if (cmp.stats && cmp.changed) lastRoiStats = cmp.stats;
+        if (!cmp.changed) {
+          stable = true;
+          break;
+        }
+        refDigest = frame.digest;
+        if (roi) refDecoded = cmp.decoded ?? decodeImageRoi(frame.bytes, roi.rect);
+      }
+    } else if (changed === true) {
+      stable = true;
     }
+
+    if (lastDigest && lastBytes) rememberScreenshotDigest(lastBytes);
     const elapsed = Date.now() - loopStartedAt;
+    const captureNote = `${attempts} capture${attempts === 1 ? "" : "s"}`;
     let pixelsNote;
     if (!lastBytes) {
       pixelsNote = "\npixels: unavailable";
     } else if (changed === true) {
-      pixelsNote = `\npixels: changed after ${elapsed} ms (${attempts} capture${attempts === 1 ? "" : "s"})`;
+      const extras = [];
+      if (roi) extras.push(`roi ${roi.rect.width}x${roi.rect.height}`);
+      if (roi && lastRoiStats) {
+        extras.push(`changed ${lastRoiStats.changedPixels}/${lastRoiStats.sampledPixels}px`);
+      }
+      if (stableMs > 0) extras.push(stable ? `stable ${stableMs}ms` : "not stable at timeout");
+      pixelsNote = `\npixels: changed after ${elapsed} ms (${captureNote}${extras.length ? "; " + extras.join("; ") : ""})`;
     } else if (changed === false) {
-      pixelsNote = `\npixels: unchanged after ${elapsed} ms (${attempts} capture${attempts === 1 ? "" : "s"})`;
+      const extras = [];
+      if (roi) extras.push(`roi ${roi.rect.width}x${roi.rect.height}`);
+      if (roi && lastRoiStats) {
+        extras.push(`changed ${lastRoiStats.changedPixels}/${lastRoiStats.sampledPixels}px`);
+      }
+      pixelsNote = `\npixels: unchanged after ${elapsed} ms (${captureNote}${extras.length ? "; " + extras.join("; ") : ""})`;
     } else {
-      pixelsNote = `\npixels: captured (${attempts} capture${attempts === 1 ? "" : "s"}; no previous frame baseline)`;
+      pixelsNote = `\npixels: captured (${captureNote}; no previous frame baseline)`;
     }
-    const text = `${pixelOnlyTextOf(last.state, lastBytes)}${pixelsNote}`;
+    const receiptNote = formatReceiptNote(options?.receipt);
+    const text = `${pixelOnlyTextOf(last.state, lastBytes)}${pixelsNote}${roiNote}${receiptNote}`;
     if (options?.emit !== false) {
       projectToHost(globals, last.result, { emit: true });
       emitText(globals, text, { emit: true });
@@ -1136,7 +1956,7 @@ function createTarget(ctx, binding) {
    * 时先等一小段 UI settle，再在同一调用里拿最新树（或 `{screenshot:true}` 拿树+图），
    * 并照常 emit 给模型。`waitForChange` 用画面变化事件代替固定 settle（隐含 pixelOnly）。
    */
-  const finishAction = async (options) => {
+  const finishAction = async (options, roiHint = null, receipt = null) => {
     const observeAfter = options?.observeAfter;
     if (!observeAfter) return undefined;
     const cfg = observeAfter === true ? {} : observeAfter;
@@ -1153,7 +1973,7 @@ function createTarget(ctx, binding) {
     if (settleMs > 0) await sleep(settleMs);
     const emit = cfg?.emit ?? options?.emit ?? true;
     if (wantWaitForChange) {
-      return await observePixelUntilChanged({ waitCfg, emit });
+      return await observePixelUntilChanged({ waitCfg, emit, roiHint, receipt });
     }
     const obsOptions = {
       emit,
@@ -1209,16 +2029,17 @@ function createTarget(ctx, binding) {
       if (typeof text !== "string") {
         throw new ComputerUseError("paste requires text", { code: "INTERNAL" });
       }
-      await act("paste", {
+      const receipt = await act("paste", {
         app_ref: binding.appRef,
         text,
         format: options?.format ?? "text",
       });
-      return await finishAction(options);
+      return await finishAction(options, null, receipt);
     },
 
     async click(target, options) {
       const bound = bindTarget(binding, target, "click");
+      const roiHint = roiHintForActionTarget(binding, target);
       const button = options?.mouseButton ? MOUSE_BUTTONS[options.mouseButton] : "left";
       if (!button) {
         throw new ComputerUseError(
@@ -1226,7 +2047,7 @@ function createTarget(ctx, binding) {
           { code: "INTERNAL" },
         );
       }
-      await act("left_click", {
+      const receipt = await act("left_click", {
         target: bound,
         // 索引作用域：元素目标不再带 state_id，app_ref 说明"按哪个 app 的最新观察解析"。
         // 少了它，多 app 会话里的索引会退到"全局最近一次观察"，可能属于另一个 app。
@@ -1236,11 +2057,12 @@ function createTarget(ctx, binding) {
         ...(options?.modifiers ? { modifiers: options.modifiers } : {}),
         ...(options?.strategy ? { strategy: options.strategy } : {}),
       });
-      return await finishAction(options);
+      return await finishAction(options, roiHint, receipt);
     },
 
     async drag(from, to, options) {
-      await act("left_click_drag", {
+      const roiHint = roiHintForActionTarget(binding, from);
+      const receipt = await act("left_click_drag", {
         from_target: bindTarget(binding, from, "drag from"),
         to_target: bindTarget(binding, to, "drag to"),
         app_ref: binding.appRef,
@@ -1251,20 +2073,20 @@ function createTarget(ctx, binding) {
         // 拖拽从 SDK 层不可达。与 click/pressKey/scroll 同形透传。
         ...(options?.strategy ? { strategy: options.strategy } : {}),
       });
-      return await finishAction(options);
+      return await finishAction(options, roiHint, receipt);
     },
 
     async pressKey(key, options) {
       if (typeof key !== "string" || !key.trim()) {
         throw new ComputerUseError("pressKey requires a key or chord", { code: "INTERNAL" });
       }
-      await act("key", {
+      const receipt = await act("key", {
         text: normalizeKeyChord(key, ctx.platform),
         app_ref: binding.appRef,
         ...(options?.holdSeconds !== undefined ? { hold_seconds: options.holdSeconds } : {}),
         ...(options?.strategy ? { strategy: options.strategy } : {}),
       });
-      return await finishAction(options);
+      return await finishAction(options, null, receipt);
     },
 
     async scroll(target, direction, pages, options) {
@@ -1275,14 +2097,15 @@ function createTarget(ctx, binding) {
           { code: "INTERNAL" },
         );
       }
-      await act("scroll", {
+      const roiHint = roiHintForActionTarget(binding, target);
+      const receipt = await act("scroll", {
         target: bindTarget(binding, target, "scroll"),
         app_ref: binding.appRef,
         scroll_direction: LONG_DIRECTION[dir] ?? dir,
         scroll_amount: pages === undefined ? 1 : pages,
         ...(options?.strategy ? { strategy: options.strategy } : {}),
       });
-      return await finishAction(options);
+      return await finishAction(options, roiHint, receipt);
     },
 
     async selectText(elementIndex, text, options) {
@@ -1290,28 +2113,30 @@ function createTarget(ctx, binding) {
       // 签名按内容匹配（传要选中的文本）。range 由 SDK 在**已观察到的元素 value** 上本地算出，
       // 不需要额外的 broker 往返：value 就在上一次 getAXState 的结构化结果里。
       const range = resolveTextRange(binding, elementIndex, text, options);
-      await act("select_text", { target: bound, app_ref: binding.appRef, text_range: range });
-      return await finishAction(options);
+      const roiHint = roiHintForActionTarget(binding, elementIndex);
+      const receipt = await act("select_text", { target: bound, app_ref: binding.appRef, text_range: range });
+      return await finishAction(options, roiHint, receipt);
     },
 
     async setValue(elementIndex, value, options) {
       if (typeof value !== "string") {
         throw new ComputerUseError("setValue requires a string value", { code: "INTERNAL" });
       }
-      await act("set_value", {
+      const roiHint = roiHintForActionTarget(binding, elementIndex);
+      const receipt = await act("set_value", {
         target: bindTarget(binding, elementIndex, "setValue"),
         app_ref: binding.appRef,
         value,
       });
-      return await finishAction(options);
+      return await finishAction(options, roiHint, receipt);
     },
 
     async typeText(text, options) {
       if (typeof text !== "string") {
         throw new ComputerUseError("typeText requires text", { code: "INTERNAL" });
       }
-      await act("type", { text, app_ref: binding.appRef });
-      return await finishAction(options);
+      const receipt = await act("type", { text, app_ref: binding.appRef });
+      return await finishAction(options, null, receipt);
     },
 
     async performSecondaryAction(elementIndex, action, options) {
@@ -1321,12 +2146,13 @@ function createTarget(ctx, binding) {
           { code: "ACTION_UNAVAILABLE" },
         );
       }
-      await act("perform_action", {
+      const roiHint = roiHintForActionTarget(binding, elementIndex);
+      const receipt = await act("perform_action", {
         target: bindTarget(binding, elementIndex, "performSecondaryAction"),
         app_ref: binding.appRef,
         action,
       });
-      return await finishAction(options);
+      return await finishAction(options, roiHint, receipt);
     },
   };
 }
@@ -1469,6 +2295,7 @@ export async function setupComputerUseRuntime({ globals }) {
     frameId: undefined,
     elements: undefined,
     elementValues: undefined,
+    elementBounds: undefined,
     lastTree: undefined,
     lastTreeStateId: undefined,
     // delta 的基线是否是模型**看过**的那棵树。见 createTarget 的 observe()。
@@ -1476,6 +2303,9 @@ export async function setupComputerUseRuntime({ globals }) {
     lastSeenStateId: undefined,
     actionDirty: false,
     lastScreenshotDigest: undefined,
+    lastScreenshotPng: undefined,
+    lastScreenshotSize: undefined,
+    lastWindowBounds: undefined,
     cacheKey,
     cacheCreatedAt: undefined,
   });
@@ -1581,8 +2411,20 @@ export async function setupComputerUseRuntime({ globals }) {
       if (typeof cached.lastScreenshotDigest === "string") {
         binding.lastScreenshotDigest = cached.lastScreenshotDigest;
       }
+      if (typeof cached.lastScreenshotPng === "string") {
+        binding.lastScreenshotPng = cached.lastScreenshotPng;
+      }
+      if (cached.lastScreenshotSize && typeof cached.lastScreenshotSize === "object") {
+        binding.lastScreenshotSize = cached.lastScreenshotSize;
+      }
+      if (Array.isArray(cached.lastWindowBounds)) {
+        binding.lastWindowBounds = cached.lastWindowBounds;
+      }
       if (cached.elementValues && typeof cached.elementValues === "object") {
         binding.elementValues = cached.elementValues;
+      }
+      if (cached.elementBounds && typeof cached.elementBounds === "object") {
+        binding.elementBounds = cached.elementBounds;
       }
       if (Array.isArray(cached.lastTree)) binding.lastTree = cached.lastTree;
       if (typeof cached.lastTreeStateId === "string") {

@@ -1,0 +1,158 @@
+{
+  "dynTarget": [
+    {
+      "round": 0,
+      "old": {
+        "ms": 731,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "stable": false,
+        "tail": "pixels: changed after 516 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 2008,
+        "changed": true,
+        "unchanged": false,
+        "captures": 3,
+        "stable": true,
+        "tail": "pixels: changed after 1811 ms (3 captures; roi 59x23; changed 173/1357px; stable 200ms)"
+      }
+    },
+    {
+      "round": 1,
+      "old": {
+        "ms": 667,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "stable": false,
+        "tail": "pixels: changed after 469 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 2003,
+        "changed": true,
+        "unchanged": false,
+        "captures": 3,
+        "stable": true,
+        "tail": "pixels: changed after 1782 ms (3 captures; roi 59x23; changed 173/1357px; stable 200ms)"
+      }
+    },
+    {
+      "round": 2,
+      "old": {
+        "ms": 657,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "stable": false,
+        "tail": "pixels: changed after 459 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 1973,
+        "changed": true,
+        "unchanged": false,
+        "captures": 3,
+        "stable": true,
+        "tail": "pixels: changed after 1752 ms (3 captures; roi 59x23; changed 173/1357px; stable 200ms)"
+      }
+    },
+    {
+      "round": 3,
+      "old": {
+        "ms": 716,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "stable": false,
+        "tail": "pixels: changed after 485 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 2045,
+        "changed": true,
+        "unchanged": false,
+        "captures": 3,
+        "stable": true,
+        "tail": "pixels: changed after 1827 ms (3 captures; roi 59x23; changed 173/1357px; stable 200ms)"
+      }
+    }
+  ],
+  "flash": [
+    {
+      "round": 0,
+      "old": {
+        "ms": 688,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "stable": false,
+        "tail": "pixels: changed after 470 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 2209,
+        "changed": true,
+        "unchanged": false,
+        "captures": 3,
+        "stable": true,
+        "tail": "pixels: changed after 1994 ms (3 captures; roi 68x23; changed 240/1564px; stable 250ms)"
+      }
+    },
+    {
+      "round": 1,
+      "old": {
+        "ms": 713,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "stable": false,
+        "tail": "pixels: changed after 509 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 4055,
+        "changed": true,
+        "unchanged": false,
+        "captures": 3,
+        "stable": true,
+        "tail": "pixels: changed after 3816 ms (3 captures; roi 68x23; changed 240/1564px; stable 250ms)"
+      }
+    },
+    {
+      "round": 2,
+      "old": {
+        "ms": 601,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "stable": false,
+        "tail": "pixels: changed after 411 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 2033,
+        "changed": true,
+        "unchanged": false,
+        "captures": 3,
+        "stable": true,
+        "tail": "pixels: changed after 1854 ms (3 captures; roi 68x23; changed 240/1564px; stable 250ms)"
+      }
+    },
+    {
+      "round": 3,
+      "old": {
+        "ms": 636,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "stable": false,
+        "tail": "pixels: changed after 433 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 2142,
+        "changed": true,
+        "unchanged": false,
+        "captures": 3,
+        "stable": true,
+        "tail": "pixels: changed after 1941 ms (3 captures; roi 68x23; changed 240/1564px; stable 250ms)"
+      }
+    }
+  ]
+}

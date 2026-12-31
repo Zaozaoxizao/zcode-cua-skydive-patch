@@ -32,6 +32,20 @@
 - `pixel_only` 文本追加 `pixels: changed|unchanged after N ms (K captures)` 或 `pixels: captured (... no previous frame baseline)`；`emit` 只在最终帧发一次图片+文本。
 - 实测：快 UI 1 capture 即返回；400ms 后才改 DOM 的 Slow 按钮 8/8 拿到最终 `slow-done`（固定 `settleMs:80` 只有 2/4 返回时已变、4/4 后续还在变）；Noop 稳定后 `unchanged` 超时；`timeoutMs` 负数/0/超大与 `pollMs` 负数均 clamp；连发 5 次无错误。
 
+### C. `waitForChange v2`（2026-12-31，opt-in ROI / stable / receipt）
+
+- 新增 `roi: true | "target" | [x,y,w,h] | {x,y,width,height}`：只比较目标元素/坐标附近的截图区域；坐标目标默认 64×64（`roiRadius` 可调）。截图可以是 JPEG（host 会转码）或 PNG；内置轻量 JPEG baseline 解码器，只对 ROI 覆盖的 Y/Cb/Cr 块做 IDCT，其他块只走 Huffman 解析。
+- `stableMs`：首次变化后继续观察，确认 ROI 稳定一段时间再返回，过滤闪烁/中间帧；`pixelThreshold`（默认 12）和 `minChangedRatio`（默认 0.002）控制像素差分灵敏度。
+- 返回文本带 `receipt: dispatch_status=... action_sent=...`（工具返回值有收据时）。
+- 真实 Edge 测试（详细数据在仓库 `test/waitchange-v2-real-*.json`）：
+  - 静态 Alpha：ROI 比整窗 SHA-1 多约 65ms（+10%），没有速度收益。
+  - 动态背景、目标不变化：旧整窗 5/5 误报 `changed`；ROI 5/5 正确 `unchanged`。
+  - 目标 800ms 后变化 + 动态背景：旧路径 4/4 返回中间灰点；ROI+`stableMs:200` 4/4 返回最终绿点（3 captures，中位约 2.0s vs 旧约 0.69s）。
+  - 红→绿闪烁：旧路径 4/4 返回红色中间帧；ROI+`stableMs:250` 4/4 返回最终绿点（中位约 2.18s）。
+  - 极慢 2.5s 目标：`stableMs:200` 仍可能在 1.3s 返回红色中间帧；`stableMs` 只过滤短闪，不保证任意晚的终态。
+- 结论：作为**默认关闭的正确性增强**保留；动态背景需要过滤时显式用 ROI，短闪烁再加 `stableMs`；不要把它当静态提速项，也不要用于持续移动目标。
+
+
 ## 3. 为什么不做常驻「持续帧流」
 
 Windows helper 只能调用 native addon 的 `captureWindowPngVerifiedAsync` / `captureMonitorPngAsync`（一次性、整窗/整屏、返回 PNG）：

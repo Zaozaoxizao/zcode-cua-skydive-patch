@@ -8,6 +8,8 @@
   body { font-family: sans-serif; margin: 20px; height: 2200px; }
   #status { font-weight: bold; padding: 8px; border: 1px solid #999; width: 360px; }
   #log { margin-top: 12px; color: #333; min-height: 24px; }
+  #ticker { margin-top: 8px; padding: 6px 10px; width: 160px; border: 1px solid #999; background: #fff; font-family: monospace; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #888; margin-left: 4px; vertical-align: middle; }
   .row { padding: 2px 0; }
   button, input, select { font-size: 16px; margin: 4px; }
 </style>
@@ -22,6 +24,10 @@
     <button id="reset" onclick="onReset()">Reset</button>
     <button id="slow" onclick="onSlow()">Slow</button>
     <button id="noop" onclick="onNoop()">Noop</button>
+    <button id="dyn" onclick="onDyn()">Dyn <span id="dyn-dot" class="dot" aria-hidden="true"></span></button>
+    <button id="dynnoop" onclick="onDynNoop()">DynNoop</button>
+    <button id="flash" onclick="onFlash()">Flash <span id="flash-dot" class="dot" aria-hidden="true"></span></button>
+    <button id="late" onclick="onLate()">Late <span id="late-dot" class="dot" aria-hidden="true"></span></button>
   </div>
   <div>
     <label for="name">Name</label>
@@ -39,6 +45,7 @@
     </select>
   </div>
   <div id="log" role="log">log ready</div>
+  <div id="ticker" aria-hidden="true">tick idle</div>
   <div id="list" role="list">
     <div class="row" role="listitem">Item 01</div><div class="row" role="listitem">Item 02</div>
     <div class="row" role="listitem">Item 03</div><div class="row" role="listitem">Item 04</div>
@@ -83,6 +90,63 @@
     countEl.textContent = 'alpha 0';
     statusEl.textContent = 'status idle';
     log('reset');
+    stopTicker();
+    document.getElementById('dyn-dot').style.background = '#888';
+    document.getElementById('flash-dot').style.background = '#888';
+    document.getElementById('late-dot').style.background = '#888';
+  }
+  const tickerEl = document.getElementById('ticker');
+  let tickTimer = null;
+  let tickStopTimer = null;
+  let tickCount = 0;
+  let dynTimer = null;
+  let flashTimer = null;
+  let lateTimer = null;
+  function stopTicker() {
+    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+    if (tickStopTimer) { clearTimeout(tickStopTimer); tickStopTimer = null; }
+    tickerEl.textContent = 'tick idle';
+    tickerEl.style.background = '#fff';
+  }
+  function startTicker(durationMs) {
+    stopTicker();
+    tickTimer = setInterval(() => {
+      tickCount += 1;
+      tickerEl.textContent = 'tick ' + tickCount;
+      tickerEl.style.background = tickCount % 2 ? '#ffd8a8' : '#d0ebff';
+    }, 80);
+    tickStopTimer = setTimeout(stopTicker, durationMs);
+  }
+  function onDyn() {
+    if (dynTimer) clearTimeout(dynTimer);
+    const dot = document.getElementById('dyn-dot');
+    dot.style.background = '#888';
+    startTicker(1600);
+    dynTimer = setTimeout(() => {
+      dot.style.background = '#22c55e';
+      log('dyn done');
+    }, 800);
+  }
+  function onDynNoop() {
+    startTicker(1600);
+  }
+  function onFlash() {
+    if (flashTimer) clearTimeout(flashTimer);
+    const dot = document.getElementById('flash-dot');
+    dot.style.background = '#ef4444';
+    flashTimer = setTimeout(() => {
+      dot.style.background = '#22c55e';
+      log('flash done');
+    }, 650);
+  }
+  function onLate() {
+    if (lateTimer) clearTimeout(lateTimer);
+    const dot = document.getElementById('late-dot');
+    dot.style.background = '#ef4444';
+    lateTimer = setTimeout(() => {
+      dot.style.background = '#22c55e';
+      log('late done');
+    }, 2500);
   }
   let slowTimer = null;
   function onSlow() {

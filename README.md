@@ -141,7 +141,7 @@ ZCode 不在默认位置时：`node install.mjs --zcode-root "E:/Apps/ZCode"`。
 
 - **不改变模型思考时间**：端到端速度仍主要由大模型回合决定，达不到 OpenAI Skydive 的 178ms。
 - **网页内任务优先 Browser Use**（DOM 协议更稳更快）；Computer Use 更适合桌面/原生控件、浏览器外部窗口或必须看像素的场景。
-- **持续动画/视频/游戏里追移动目标不适合**：`waitForChange` 在持续动画页面上第一帧就返回 `changed`，不能用来判断动作是否生效；需要精确操作时优先用元素索引或 Browser Use。
+- **持续动画/视频/游戏里追移动目标不适合**：默认整窗 `waitForChange` 在持续动画页面上第一帧就返回 `changed`；v2 的 `roi:true` 可以过滤背景动画，但目标本身持续变化时仍无法判断“动作生效”，移动目标也不适合。
 - **遮挡/最小化窗口**的截图像素可能拿不到新帧或拿到旧画面（Chromium 遮挡节流）；最小化窗口的像素截图不可用，元素级动作通常仍可走 AX。
 - **WGC 帧流默认关闭**，是实验能力，不建议日常开启。
 - 非 ZCode 官方项目，属于本机补丁；**大版本升级后如果插件目录/内部实现变了，可能需要适配新版本**（守护进程会识别未知新版本并跳过，不会强行降级）。
@@ -242,10 +242,12 @@ ZCode 不在默认位置时：`node install.mjs --zcode-root "E:/Apps/ZCode"`。
   - 下一次 screenshot-only `capture_app` 若窗口身份、bundle、bounds、动作序号都一致、预取未消费且 <3s，则直接等待/使用这帧；否则回退现场截图。
   - 预取按 `pid:window` 隔离，树+图/纯树观察会解除像素模式并丢弃预取；窗口最小化、bounds 变化、预取抛错都会自动跳过或回退。
   - 测试开关：`%TEMP%/zcode-cua-prefetch-off` 关闭预取（A/B 配对用）；`%TEMP%/zcode-cua-prefetch-trace.on` 打开 `%TEMP%/zcode-cua-prefetch-trace.jsonl` 诊断（`prefetch_start/done/used/miss/error/direct_capture`）。
-- **客户端 `observeAfter.waitForChange`**：`true | { timeoutMs?, pollMs? }`（隐含 `pixelOnly`，`settleMs` 默认 0）。
+- **客户端 `observeAfter.waitForChange`**：`true | { timeoutMs?, pollMs?, roi?, stableMs?, pixelThreshold?, minChangedRatio?, roiRadius? }`（隐含 `pixelOnly`，`settleMs` 默认 0）。
   - 每次像素观察的截图字节算 SHA-1，写入跨 cell 的 binding 缓存 `lastScreenshotDigest`；动作后循环做 screenshot-only 观察，与上一次基线比较，**不同就立刻返回**，相同则按 `pollMs` 轮询直到 `timeoutMs`（默认 800ms，clamp 0..5000ms；`pollMs` 60ms，clamp 0..1000ms）。
   - 返回的 `pixel_only` 文本末尾追加 `pixels: changed|unchanged after N ms (K captures)` 或 `pixels: captured (... no previous frame baseline)`；`emit` 只在最终帧发一次（图片 + 文本），中间轮询不污染上下文；`emit:false` 完全静默。
   - 没有历史基线时只抓一帧并标注 `pixels: captured`。
+  - **v2 可选 ROI**：`roi: true | "target" | [x,y,w,h] | {x,y,width,height}` 只比较目标元素/坐标附近（坐标默认 64×64，`roiRadius` 可调）的像素，过滤视频、光标和无关背景动画造成的整窗假变化；`stableMs` 在 ROI 不再变化后才返回，过滤短暂闪烁/中间帧。截图 JPEG 或 PNG 都支持。
+  - ROI 的像素差分阈值可用 `pixelThreshold`（默认 12）和 `minChangedRatio`（默认 0.002）控制；返回文本带 `receipt: dispatch_status=...` 动作收据。
 
 **A/B 实测（Edge bench-page 363 元素，同会话配对 12 轮，2026-12-29）**
 
@@ -268,7 +270,22 @@ ZCode 不在默认位置时：`node install.mjs --zcode-root "E:/Apps/ZCode"`。
 | 模式切换（整树观察后再 click+pixelOnly） | 预取被解除不启动，直接截图 558 ms（≈关闭预取基线） |
 | 预取诊断（trace 计数） | 56 start / 56 done / 55 used / 0 error / 0 miss；49 帧 changed=true，7 帧 false 均为 Noop/Slow 等待帧 |
 
-测试文件：`node test/mock.test.mjs`（16 项）、`node test/pipeline.test.mjs`（12 项客户端 waitForChange/预取语义/跨 cell 基线）、真实基准与 trace 在 `test/bench-*.json`。
+**`waitForChange v2` 真实复杂测试（2026-12-31，Edge bench-page）**
+
+| 场景 | 旧整窗等待 | ROI / ROI + stable |
+| --- | --- | --- |
+| 静态 Alpha（5 轮） | 中位 648ms，5/5 changed | 中位 713ms，5/5 changed（**+65ms 开销**） |
+| 动态背景、目标无变化（5 轮） | **5/5 误报 changed** | **5/5 unchanged**（ROI 80×40） |
+| 目标 800ms 后变化 + 动态背景（4 轮） | 4/4 只拿到中间帧（灰点），1 capture，中位 691.5ms | **4/4 最终绿点**，3 captures，`stableMs=200`，中位 2005.5ms |
+| 红→绿闪烁 650ms（4 轮） | 4/4 返回红中间帧，1 capture，中位 662ms | **4/4 最终绿点**，3 captures，`stableMs=250`，中位 2175.5ms |
+| 跨 cell（baseline JPEG + elementBounds） | — | 通过（3 captures，最终绿点） |
+| 极慢 2.5s 目标 + `stableMs=200` | — | 1.3s 返回红中间帧（**stableMs 只过滤短闪，不保证任意晚的终态**） |
+
+> 结论：v2 不是静态提速项。ROI 用约 10% 的工具耗时换取动态背景下的正确性；`stableMs` 用更长等待换取最终帧。**默认仍保持旧行为**，只在页面有无关动画/视频或短闪烁时显式启用。真实数据在 `test/waitchange-v2-real-1b.json`、`test/waitchange-v2-real-2b.json`。
+>
+> 注意：`roi: true` 的自动 ROI 取整个目标元素 bounds，按钮获得焦点/按压也可能被算作区域变化；如果只想盯某个状态点（例如按钮里的圆点），请用显式 `[x,y,w,h]` ROI。动态背景无目标变化的测试使用了显式 ROI，避免把焦点变化误当成目标内容。
+
+测试文件：`node test/mock.test.mjs`（16 项）、`node test/pipeline.test.mjs`（22 项客户端 waitForChange/ROI/stable/JPEG/PNG/跨 cell 基线）、真实基准与 trace 在 `test/bench-*.json` 与 `test/waitchange-v2-real-*.json`。
 
 ## 实测（Edge bench-page，367 元素，2026-12-23）
 
@@ -355,7 +372,7 @@ node install.mjs --status         # 查看状态（含 zcode 路径 / hook / gua
 node install.mjs --uninstall      # 还原四类文件，移除钩子、启动项、wgc_stream 与文档注记
 node install.mjs --zcode-root D:/ZCode   # 显式指定 ZCode 安装目录（跨盘符/自定义路径）
 node test/mock.test.mjs           # mock 桥接测试（16 项）
-node test/pipeline.test.mjs       # waitForChange/预取语义 mock 测试（12 项）
+node test/pipeline.test.mjs       # waitForChange/ROI/stable/JPEG/PNG mock 测试（22 项）
 node test/persistence.test.mjs    # 篡改各目标文件并验证守护进程自动恢复（7 项）
 ```
 
@@ -367,6 +384,8 @@ node test/persistence.test.mjs    # 篡改各目标文件并验证守护进程�
 - 备份：client `computer-use-client.mjs.orig`、helper `helper-orig/windows-helper.js.orig` 与 `.installed-orig`、manifest `runtime-manifest.json.orig`、host `server.js.orig`（同目录 `.orig`）；项目整包备份在 `backup/`。
 - 使用建议：
   - 视觉/坐标任务优先 `observeAfter: { screenshot: true, pixelOnly: true }`，或动作后直接 `getScreenshot()`；
+  - 页面有视频/无关动画时，用 `waitForChange: { roi: true, timeoutMs: 1000 }` 只等目标区域；有短暂闪烁时再加 `stableMs: 100–250`；
+  - `stableMs` 只保证“短时间稳定”，不保证任意晚的最终态；极慢界面请按预期延迟设置更大的窗口，或改用元素/AX 验证；
   - 需要元素索引时用普通 `observeAfter: true` / `getAXState()`，现在同样返回紧凑 delta；
   - 网页内任务仍应优先 Browser Use（DOM 协议），桌面/原生控件才走 Computer Use。
 

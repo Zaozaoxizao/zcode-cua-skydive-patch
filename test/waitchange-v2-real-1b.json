@@ -1,0 +1,176 @@
+{
+  "staticAlpha": [
+    {
+      "round": 0,
+      "old": {
+        "ms": 716,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 535 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 633,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 416 ms (1 capture; roi 51x23; changed 462/1173px)"
+      }
+    },
+    {
+      "round": 1,
+      "old": {
+        "ms": 622,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 442 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 759,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 538 ms (1 capture; roi 51x23; changed 462/1173px)"
+      }
+    },
+    {
+      "round": 2,
+      "old": {
+        "ms": 625,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 446 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 713,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 502 ms (1 capture; roi 51x23; changed 462/1173px)"
+      }
+    },
+    {
+      "round": 3,
+      "old": {
+        "ms": 648,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 446 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 764,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 548 ms (1 capture; roi 51x23; changed 462/1173px)"
+      }
+    },
+    {
+      "round": 4,
+      "old": {
+        "ms": 680,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 497 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 593,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 390 ms (1 capture; roi 51x23; changed 462/1173px)"
+      }
+    }
+  ],
+  "dynamicBlank": [
+    {
+      "round": 0,
+      "old": {
+        "ms": 703,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 439 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 642,
+        "changed": false,
+        "unchanged": true,
+        "captures": 1,
+        "tail": "pixels: unchanged after 411 ms (1 capture; roi 80x40; changed 0/3200px)"
+      }
+    },
+    {
+      "round": 1,
+      "old": {
+        "ms": 971,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 636 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 908,
+        "changed": false,
+        "unchanged": true,
+        "captures": 1,
+        "tail": "pixels: unchanged after 670 ms (1 capture; roi 80x40; changed 0/3200px)"
+      }
+    },
+    {
+      "round": 2,
+      "old": {
+        "ms": 687,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 458 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 744,
+        "changed": false,
+        "unchanged": true,
+        "captures": 1,
+        "tail": "pixels: unchanged after 468 ms (1 capture; roi 80x40; changed 0/3200px)"
+      }
+    },
+    {
+      "round": 3,
+      "old": {
+        "ms": 903,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 615 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 889,
+        "changed": false,
+        "unchanged": true,
+        "captures": 1,
+        "tail": "pixels: unchanged after 633 ms (1 capture; roi 80x40; changed 0/3200px)"
+      }
+    },
+    {
+      "round": 4,
+      "old": {
+        "ms": 716,
+        "changed": true,
+        "unchanged": false,
+        "captures": 1,
+        "tail": "pixels: changed after 441 ms (1 capture)"
+      },
+      "roi": {
+        "ms": 764,
+        "changed": false,
+        "unchanged": true,
+        "captures": 1,
+        "tail": "pixels: unchanged after 542 ms (1 capture; roi 80x40; changed 0/3200px)"
+      }
+    }
+  ]
+}
